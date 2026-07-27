@@ -1,0 +1,490 @@
+#include "vm.h"
+#include "../log.h"
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+// for calling and allat
+// parses strings like "(Ljava/lang/String;II)V" and returns 3
+static int count_arguments(const char* descriptor) {
+    int count = 0;
+    const char* p = descriptor + 1; // Skip the opening '('
+    while (*p != ')') {
+        while (*p == '[') p++; // Skip array dimension markers
+        if (*p == 'L') {
+            while (*p != ';') p++; // Skip the whole Class name
+        }
+        count++;
+        p++;
+    }
+    return count;
+}
+
+// oh boy this is gonna be ugly
+int stepThread(Thread* t, Exception* e) {
+    // we run the current frame (duh)
+    Frame* f = t->current_frame;
+
+    if (f == NULL) {
+        printLog(INFO, "Thread has finished! nothing pending in the stack");
+        return 2;
+    }
+    
+    // if it didn't return at the end of the method
+    // we BURN.IT.DOWN.
+    if (f->pc >= f->code_length) {
+        return -1;
+    }
+
+    uint8_t op = f->code[f->pc];
+
+    // man are computed gotos nice
+    static void* dispatch_table[] = {
+        [0 ... 255] = &&unimplemented, 
+
+        [0x02] = &&iconst_m1, [0x03] = &&iconst_0,
+        [0x04] = &&iconst_1,  [0x05] = &&iconst_2,
+        [0x06] = &&iconst_3,  [0x07] = &&iconst_4,
+        [0x08] = &&iconst_5,
+        
+        [0x10] = &&bipush,
+
+        [0x15] = &&iload,
+        
+        [0x1A] = &&iload_0,   [0x1B] = &&iload_1,
+        [0x1C] = &&iload_2,   [0x1D] = &&iload_3,
+        
+        [0x36] = &&istore,    [0x3B] = &&istore_0,
+        [0x3C] = &&istore_1,  [0x3D] = &&istore_2,
+        [0x3E] = &&istore_3,
+        
+        [0x60] = &&iadd,
+
+        [0x64] = &&isub, 
+
+        [0x84] = &&iinc,
+
+        [0x99] = &&ifeq,      [0x9A] = &&ifne,
+        [0x9B] = &&iflt,      [0x9C] = &&ifge,
+        [0x9D] = &&ifgt,      [0x9E] = &&ifle,
+        [0x9F] = &&if_icmpeq, [0xA0] = &&if_icmpne,
+        [0xA1] = &&if_icmplt, [0xA2] = &&if_icmpge,
+        [0xA3] = &&if_icmpgt, [0xA4] = &&if_icmple,
+        
+        [0xA7] = &&_goto,
+
+        [0xAC] = &&ireturn,
+
+        [0xB1] = &&_return,
+
+        [0xB8] = &&invokestatic
+    };
+
+    goto *dispatch_table[op];
+
+    // 02
+    iconst_m1:
+        push(f, -1);
+        f->pc++;
+        return 0;
+
+    // 03
+    iconst_0:
+        push(f, 0);
+        f->pc++;
+        return 0;
+
+    // 04
+    iconst_1:
+        push(f, 1);
+        f->pc++;
+        return 0;
+
+    // 05
+    iconst_2:
+        push(f, 2);
+        f->pc++;
+        return 0;
+
+    // 06
+    iconst_3:
+        push(f, 3);
+        f->pc++;
+        return 0;
+
+    // 07
+    iconst_4:
+        push(f, 4);
+        f->pc++;
+        return 0;
+
+    // 08
+    iconst_5:
+        push(f, 5);
+        f->pc++;
+        return 0;
+
+    // 10
+    bipush: {
+        int8_t val = (int8_t) f->code[f->pc + 1];
+        push(f, val);
+        f->pc += 2; // opcode + operand
+        return 0;
+    }
+
+    // 15
+    iload: {
+        uint8_t index = f->code[f->pc + 1];
+        push(f, f->local_variables[index]);
+        f->pc += 2;
+        return 0;
+    }
+
+    // 1a
+    iload_0:
+        push(f, f->local_variables[0]);
+        f->pc++;
+        return 0;
+
+    // 1b
+    iload_1:
+        push(f, f->local_variables[1]);
+        f->pc++;
+        return 0;
+
+    // 1c
+    iload_2:
+        push(f, f->local_variables[2]);
+        f->pc++;
+        return 0;
+
+    // 1d
+    iload_3:
+        push(f, f->local_variables[3]);
+        f->pc++;
+        return 0;
+
+    // 36
+    istore: {
+        uint8_t index = f->code[f->pc + 1];
+        f->local_variables[index] = pop(f);
+        f->pc += 2;
+        return 0;
+    }
+
+    // 3b
+    istore_0:
+        f->local_variables[0] = pop(f);
+        f->pc ++;
+        return 0;
+
+    // 3c
+    istore_1:
+        f->local_variables[1] = pop(f);
+        f->pc ++;
+        return 0;
+
+    // 3d
+    istore_2:
+        f->local_variables[2] = pop(f);
+        f->pc ++;
+        return 0;
+
+    // 3e
+    istore_3:
+        f->local_variables[3] = pop(f);
+        f->pc ++;
+        return 0;
+
+    // 60
+    iadd: {
+        uint32_t a = pop(f);
+        uint32_t b = pop(f);
+        push(f, a+b);
+        f->pc++;
+        return 0;
+    }
+
+    // 64
+    isub: {
+        int32_t value2 = pop(f); // y
+        int32_t value1 = pop(f); // x
+        push(f, value1 - value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 84
+    iinc: {
+        uint8_t index = f->code[f->pc+1];
+        int8_t constant = (int8_t)f->code[f->pc+2]; // properly extends 0xFF to -1
+
+        f->local_variables[index] = 
+            (int32_t) f->local_variables[index] + 
+            (int32_t) constant;
+
+        f->pc += 3;
+
+        return 0;
+    }
+
+    // 99
+    ifeq: {
+        // 16-bit integer to support backward loops
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+
+        int32_t val = pop(f);
+
+        if (val == 0) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        
+        return 0;
+    }
+
+    // 9a
+    ifne: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t val = pop(f);
+        if (val != 0) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+    // 9b
+    iflt: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t val = pop(f);
+        if (val < 0) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+
+    // 9c
+    ifge: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t val = pop(f);
+        if (val >= 0) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+
+    // 9d
+    ifgt: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t val = pop(f);
+        if (val > 0) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+
+    // 9e:
+    ifle: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t val = pop(f);
+        if (val <= 0) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+
+    // 9f
+    if_icmpeq: {
+        // 16-bit integer to support backward loops
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+
+        int32_t value2 = pop(f); // Top of stack
+        int32_t value1 = pop(f); // Deeper element
+
+        if (value1 == value2) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        
+        return 0;
+    }
+
+    // a0
+    if_icmpne: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        if (value1 != value2) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+    // a1
+    if_icmplt: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        if (value1 < value2) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+    // a2
+    if_icmpge: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        if (value1 >= value2) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+    // a3
+    if_icmpgt: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        if (value1 > value2) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+    // a4
+    if_icmple: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        if (value1 <= value2) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        return 0;
+    }
+
+    // a7
+    _goto: {
+        int16_t offset = (int16_t) (
+            (f->code[f->pc + 1] << 8) |
+             f->code[f->pc + 2]
+        );
+            f->pc += offset;
+        return 0;
+    }
+
+    // ac
+    ireturn: {
+        uint32_t retval = pop(f);
+
+        Frame* popped = popFrame(t);
+        freeFrame(popped);
+
+        // execution done!
+        if (t->current_frame == NULL) {
+            return 2;
+        }
+
+        push(t->current_frame, retval);
+        return 0;
+    }
+
+    // b1
+    _return: {
+        Frame* popped = popFrame(t);
+        freeFrame(popped);
+
+        if (t->current_frame == NULL) {
+            return 2;
+        }
+        return 0;
+    }
+
+    // b8. FAAAAAHHHHHH.
+    invokestatic: {
+        uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+        
+        // resolve the method name and descriptor from the Constant Pool
+        cp_info* method_ref = &f->clazz->constant_pool[index];
+        cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
+        
+        const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
+        const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
+
+        // search the current class for this method
+        method_info* target_method = NULL;
+        for (int i = 0; i < f->clazz->methods_count; i++) {
+            const char* check_name = cpGetUtf8(f->clazz, f->clazz->methods[i].name_index);
+            const char* check_desc = cpGetUtf8(f->clazz, f->clazz->methods[i].descriptor_index);
+            
+            if (strcmp(m_name, check_name) == 0 && strcmp(m_desc, check_desc) == 0) {
+                target_method = &f->clazz->methods[i];
+                break;
+            }
+        }
+
+        if (target_method == NULL) {
+            printLog(FATAL, "Could not find static method %s%s", m_name, m_desc);
+            return -1;
+        }
+
+        // find the Code Attribute
+        code_attribute* target_code = NULL;
+        for (int i = 0; i < target_method->attributes_count; i++) {
+            target_code = parseCodeAttribute(f->clazz, &target_method->attributes[i]);
+            if (target_code != NULL) break;
+        }
+
+        // create new frame and transfer arguments
+        Frame* new_frame = createFrame(f->clazz, target_code);
+        int num_args = count_arguments(m_desc);
+        
+        // pop them in reverse order (top of stack is the LAST argument)
+        for (int i = num_args - 1; i >= 0; i--) {
+            new_frame->local_variables[i] = pop(f);
+        }
+
+        // update thread state
+        f->pc += 3; // advance caller BEFORE pushing the new frame
+        pushFrame(t, new_frame);
+        
+        // TODO:
+        // I do NOT free target_code here because new_frame->code points to it.
+        // I'll need to figure out memory management for code_attributes later
+        // For now, leaks are acceptable
+
+        return 0;
+    }
+    
+
+    unimplemented:
+        printLog(FATAL, "Unimplemented opcode 0x%02X at PC %d", op, f->pc);
+        return -1; // Halt execution
+}

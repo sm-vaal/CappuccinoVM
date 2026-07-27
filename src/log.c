@@ -1,0 +1,64 @@
+#include "log.h"
+
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+
+static FILE *logFile = NULL;
+int logEnabled = 0;
+
+void printLog(errorLevel_t level, const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+
+    char strBuf[20] = "[LOG ";
+
+    switch (level) {
+        case INFO: {
+            strcat(strBuf, "INFO] ");
+            break;
+        }
+
+        case WARNING: {
+            strcat(strBuf, "WARNING] ");
+            break;
+        }
+
+        case FATAL: {
+            strcat(strBuf, "ERROR] ");
+            break;
+        }
+
+        default: {
+            strcat(strBuf, "] ");
+            break;
+        }
+    }
+
+
+    printf("%s", strBuf);
+    vprintf(format, args);
+    printf("\n");
+
+    va_end(args);
+}
+
+void initLogFile() {
+    // Open the file in write mode (overwrites old logs)
+    logFile = fopen("log.log", "w");
+    if (!logFile) {
+        perror("Failed to open log.log");
+    }
+}
+
+void log2File(const char *format, ...) {
+    if (!logFile) return; // Avoid crashes if file not initialized
+    if (!logEnabled) return;
+
+    va_list args;
+    va_start(args, format);
+    vfprintf(logFile, format, args);
+    va_end(args);
+
+    fflush(logFile); // Ensure logs are written immediately
+}
