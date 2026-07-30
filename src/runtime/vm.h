@@ -18,7 +18,7 @@ typedef struct {
                            // to search "exception_table"
 
     // snapshot of the Thread's frame stack when thrown
-    StackTraceElement backtrace[MAX_STACK_FRAMES];
+    StackTraceElement* backtrace; // size [MAX_STACK_FRAMES];
     int backtrace_depth;
 } Exception;
 
@@ -34,5 +34,21 @@ typedef struct {
 //      Runs a single bytecode instruction from "t"
 //      (via interpreter) and checks for exceptions
 int stepThread(Thread* t, Exception* e);
+
+
+// Takes:
+//      -t: pointer to thread where it occurs
+//      -e: exception buffer to write to
+//      -name: WhateverWhateverException to throw
+//      -message: what will appear when printing
+// Does:
+//      create the exception properly, including the thread's call stack
+void raiseException(Thread* t, Exception* e, const char* name, const char* message);
+
+// Takes:
+//      -e: pointer to an exception
+// Does:
+//      print info about it
+void printException(Exception* e);
 
 #endif

@@ -416,6 +416,9 @@ code_attribute* parseCodeAttribute(const ClassFile* cf, const attribute_info* at
     code_attribute* code_attr = (code_attribute*) malloc(sizeof(code_attribute));
     if (!code_attr) return NULL;
 
+    // the code attribute includes its index
+    code_attr->index = attr->attribute_name_index;
+
     // reading pointer at the start of the raw info bytes
     uint8_t* ptr = attr->info;
 

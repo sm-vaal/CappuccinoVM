@@ -21,33 +21,35 @@ int freeThread(Thread* t) {
     return 0;
 }
 
-Frame* createFrame(ClassFile* cf, code_attribute* ca) {
+Frame* createFrame(ClassFile* cf, code_attribute* ca, uint16_t method_name_index) {
     Frame* frame = malloc(sizeof(Frame));
     frame->code = ca->code;
     frame->code_length = ca->code_length;
     frame->pc = 0;
-
+    frame->method_index = method_name_index;
+ 
     frame->local_variables = calloc(ca->max_locals , sizeof(uint32_t));
     if (frame->local_variables == NULL) {
         printLog(FATAL, "Could not allocate space for local variables");
         exit(0);
     }
     frame->max_locals = ca->max_locals;
-
+ 
     frame->operand_stack = malloc(ca->max_stack * sizeof(uint32_t));
     if (frame ->operand_stack == NULL) {
         printLog(FATAL, "Could not allocate space for operand stack");
         exit(0);
     }
     frame->max_stack = ca->max_stack;
-
+ 
     frame->stack_pointer = 0;
     frame->clazz = cf;
-
+ 
     frame->prev = NULL;
-
+ 
     return frame;
 }
+
 
 int freeFrame(Frame* f) {
     if (f == NULL) return -1;

@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 // for calling and allat
 // parses strings like "(Ljava/lang/String;II)V" and returns 3
@@ -58,8 +59,10 @@ int stepThread(Thread* t, Exception* e) {
         [0x3C] = &&istore_1,  [0x3D] = &&istore_2,
         [0x3E] = &&istore_3,
 
+        [0x57] = &&pop,
+        [0x59] = &&dup,
         [0x5F] = &&swap,
-        
+
         [0x60] = &&iadd,
 
         [0x64] = &&isub, 
@@ -213,6 +216,23 @@ int stepThread(Thread* t, Exception* e) {
         f->pc ++;
         return 0;
 
+
+    // 57
+    pop: {
+        pop(f);
+        f->pc++;
+        return 0;
+    }
+
+    // 59
+    dup: {
+        int32_t top = pop(f);
+        push(f, top);
+        push(f, top);
+        f->pc++;
+        return 0;
+    }
+
     // 5f
     swap: {
         uint32_t top = pop(f);
@@ -255,9 +275,7 @@ int stepThread(Thread* t, Exception* e) {
         int32_t value2 = pop(f);
         int32_t value1 = pop(f);
         if (value2 == 0) {
-            strcpy(e->name, "ArithmeticException");
-            strcpy(e->message, "Division by zero");
-            e->throw_pc = f->pc;
+            raiseException(t, e, "ArithmeticException", "/ by zero");
             return 1; // exceptions return 1
         }
         push(f, value1 / value2);
@@ -270,10 +288,8 @@ int stepThread(Thread* t, Exception* e) {
         int32_t value2 = pop(f);
         int32_t value1 = pop(f);
         if (value2 == 0) {
-            strcpy(e->name, "ArithmeticException");
-            strcpy(e->message, "Modulo by zero");
-            e->throw_pc = f->pc;
-            return 1;
+            raiseException(t, e, "ArithmeticException", "Modulo by zero");
+            return 1; // exceptions return 1
         }
         push(f, value1 % value2);
         f->pc++;
@@ -620,7 +636,7 @@ int stepThread(Thread* t, Exception* e) {
         }
 
         // create new frame and transfer arguments
-        Frame* new_frame = createFrame(f->clazz, target_code);
+        Frame* new_frame = createFrame(f->clazz, target_code, target_method->name_index);
         int num_args = count_arguments(m_desc);
         
         // pop them in reverse order (top of stack is the LAST argument)
@@ -630,11 +646,13 @@ int stepThread(Thread* t, Exception* e) {
 
         // update thread state
         f->pc += 3; // advance caller BEFORE pushing the new frame
+
+        // on push, check stack for overflows
         int callStackStatus = pushFrame(t, new_frame);
         if (callStackStatus == -1) {
-            strcpy(e->name, "StackOverflowException");
-            strcpy(e->message, "Stack overflowed on call");
-            e->throw_pc = f->pc - 3;
+            raiseException(t, e, "StackOverflowException", "Stack overflowed on call");
+            e->throw_pc = f->pc - 3; // pc was already advanced past invokestatic above
+            freeFrame(new_frame); // never got pushed, so it was leaking otherwise
             return 1;
         }
         
@@ -650,4 +668,43 @@ int stepThread(Thread* t, Exception* e) {
     unimplemented:
         printLog(FATAL, "Unimplemented opcode 0x%02X at PC %d", op, f->pc);
         return -1; // Halt execution
+}
+
+
+void raiseException(Thread* t, Exception* e, const char* name, const char* message) {
+    strncpy(e->name, name, sizeof(e->name) - 1);
+    e->name[sizeof(e->name) - 1] = '\0';
+ 
+    strncpy(e->message, message, sizeof(e->message) - 1);
+    e->message[sizeof(e->message) - 1] = '\0';
+ 
+    e->throw_pc = t->current_frame->pc;
+ 
+    int depth = 0;
+    Frame* f = t->current_frame;
+    while (f != NULL && depth < MAX_STACK_FRAMES) {
+        cp_info* class_entry = &f->clazz->constant_pool[f->clazz->this_class];
+        const char* class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
+ 
+        e->backtrace[depth++] = (StackTraceElement) {
+            .class_name  = class_name,
+            .method_name = cpGetUtf8(f->clazz, f->method_index),
+            .pc          = f->pc
+        };
+        f = f->prev;
+    }
+    e->backtrace_depth = depth;
+}
+
+
+
+void printException(Exception* e) {
+    printf("%s: \"%s\"\n"   // WhateverWhateverException: "You fucked up"
+        ,e->name, e->message); 
+    printf("\t---STACK TRACE:---\n");
+    for (int i = e->backtrace_depth - 1; i >= 0; i--) {
+        StackTraceElement trace = e->backtrace[i];
+        printf("\t\t%d:  %s.class - %s() - PC=%d\n", 
+            i, trace.class_name, trace.method_name, trace.pc);
+    }
 }

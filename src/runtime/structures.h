@@ -22,6 +22,9 @@ typedef struct Frame {
     
     // reference back to the class (so the method can resolve constant pool references)
     ClassFile* clazz;         
+
+    // to know which method it is in exceptions
+    uint16_t method_index;
     
     // link to the previous frame to return from calls
     struct Frame* prev;
@@ -49,9 +52,14 @@ int freeThread(Thread* t);
 // Takes:
 //      - cf: the class whose method is used in the frame
 //      - ca: the parsed code attribute (from the cf)
+//      - method_name_index: the OWNING METHOD's name_index (method_info->name_index),
+//        NOT ca->index (that's the constant-pool index of the string "Code" itself,
+//        since that's what parseCodeAttribute uses to confirm it found a Code attribute --
+//        it has nothing to do with the method's actual name)
 // Returns:
 //      pointer to the created frame
-Frame* createFrame(ClassFile* cf, code_attribute* ca);
+Frame* createFrame(ClassFile* cf, code_attribute* ca, uint16_t method_name_index);
+
 
 // Returns:
 //       0 if successful, -1 if not

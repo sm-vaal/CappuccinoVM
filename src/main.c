@@ -1,4 +1,6 @@
 #include <stdio.h>
+#include <stdlib.h>
+
 #include "log.h"
 #include "class_parser/parsing.h"
 #include "options.h"
@@ -40,10 +42,19 @@ int main(int argc, char** argv) {
 
     // Initialize VM
     Thread* main_thread = createThread();
-    Frame* entry_point_frame = createFrame(cf, entry_point);
+    Frame* entry_point_frame = createFrame(cf, entry_point, main_method->name_index);
     pushFrame(main_thread, entry_point_frame);
 
-    Exception main_thread_exception;
+    StackTraceElement* stack_trace = malloc(sizeof(StackTraceElement) * MAX_STACK_FRAMES);
+    if (stack_trace == NULL) {
+        printLog(FATAL, "Unable to allocate memory for stack trace");
+        return 1;
+    }
+
+    Exception main_thread_exception = {
+        .backtrace_depth = 0,
+        .backtrace = stack_trace
+    };
 
     int status = 0;
     while (status == 0) {
@@ -55,6 +66,9 @@ int main(int argc, char** argv) {
         printLog(INFO, "--- EXECUTION FINISHED (CLEAN EXIT) ---");
     } else if (status == -1) {
         printLog(FATAL, "--- VM HALTED DUE TO FATAL ERROR ---");
+    } else if (status == 1) {
+        printLog(INFO, "--- EXCEPTION CAUGHT ---");
+        printException(&main_thread_exception);
     }
 
     freeThread(main_thread);

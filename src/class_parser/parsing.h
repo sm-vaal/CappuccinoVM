@@ -174,6 +174,7 @@ typedef struct {
 } exception_table_entry;
 
 typedef struct {
+    uint16_t index;
     uint16_t max_stack;
     uint16_t max_locals;
     uint32_t code_length;
