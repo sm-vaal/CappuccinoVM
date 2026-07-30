@@ -57,12 +57,29 @@ int stepThread(Thread* t, Exception* e) {
         [0x36] = &&istore,    [0x3B] = &&istore_0,
         [0x3C] = &&istore_1,  [0x3D] = &&istore_2,
         [0x3E] = &&istore_3,
+
+        [0x5F] = &&swap,
         
         [0x60] = &&iadd,
 
         [0x64] = &&isub, 
 
+        [0x68] = &&imul,
+
+        [0x6C] = &&idiv,
+
+        [0x70] = &&irem,
+
+        [0x78] = &&ishl,      [0x7A] = &&ishr,
+                              [0x7C] = &&iushr, 
+                              [0x7E] = &&iand,
+        [0x80] = &&ior,
+        [0x82] = &&ixor,
+
         [0x84] = &&iinc,
+
+        [0x91] = &&i2b,       [0x92] = &&i2c,
+        [0x93] = &&i2s,
 
         [0x99] = &&ifeq,      [0x9A] = &&ifne,
         [0x9B] = &&iflt,      [0x9C] = &&ifge,
@@ -196,6 +213,16 @@ int stepThread(Thread* t, Exception* e) {
         f->pc ++;
         return 0;
 
+    // 5f
+    swap: {
+        uint32_t top = pop(f);
+        uint32_t bot = pop(f);
+        push(f, top);
+        push(f, bot);
+        f->pc++;
+        return 0;
+    }
+
     // 60
     iadd: {
         uint32_t a = pop(f);
@@ -214,6 +241,100 @@ int stepThread(Thread* t, Exception* e) {
         return 0;
     }
 
+    // 68
+    imul: {
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        push(f, value1 * value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 6c
+    idiv: {
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        if (value2 == 0) {
+            strcpy(e->name, "ArithmeticException");
+            strcpy(e->message, "Division by zero");
+            e->throw_pc = f->pc;
+            return 1; // exceptions return 1
+        }
+        push(f, value1 / value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 70
+    irem: {
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        if (value2 == 0) {
+            strcpy(e->name, "ArithmeticException");
+            strcpy(e->message, "Modulo by zero");
+            e->throw_pc = f->pc;
+            return 1;
+        }
+        push(f, value1 % value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 78
+    ishl: {
+        // on left shift, we don't care about sign
+        uint32_t shamt = pop(f) & 0b11111; // at most 31
+        uint32_t val = pop(f);
+        push(f, val << shamt);
+        f->pc++;
+        return 0;
+    }
+
+    // 7a
+    ishr: {
+        uint32_t shamt = pop(f) & 0b11111;
+        int32_t val = (int32_t) pop(f);
+        push(f, val >> shamt);
+        f->pc++;
+        return 0;
+    }
+
+    // 7c
+    iushr: {
+        uint32_t shamt = pop(f) & 0x1F;
+        uint32_t val = (uint32_t) pop(f);
+        push(f, (int32_t)(val >> shamt));
+        f->pc++;
+        return 0;
+    }
+
+    // 7e
+    iand: {
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        push(f, value1 & value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 80
+    ior: {
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        push(f, value1 | value2);
+        f->pc++;
+        return 0;
+    }
+
+    //82
+    ixor: {
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+        push(f, value1 ^ value2);
+        f->pc++;
+        return 0;
+    }
+
     // 84
     iinc: {
         uint8_t index = f->code[f->pc+1];
@@ -225,6 +346,37 @@ int stepThread(Thread* t, Exception* e) {
 
         f->pc += 3;
 
+        return 0;
+    }
+
+
+    // 91
+    i2b: {
+        uint32_t to_convert = pop(f);
+        // uint -> byte -> zeroextend
+        int32_t converted = (int32_t) ((int8_t) to_convert);
+        push(f, converted);
+        f->pc ++;
+        return 0;
+    }
+
+
+    // 92
+    i2c: {
+        uint32_t to_convert = pop(f);
+        // uint -> uchar 16-b -> zeroextend
+        int32_t converted = (int32_t) ((uint16_t) to_convert);
+        push(f, converted);
+        f->pc ++;
+        return 0;
+    }
+
+    // 93
+    i2s: {
+        uint32_t to_convert = pop(f);
+        int32_t converted = (int32_t) ((int16_t) to_convert);
+        push(f, converted);
+        f->pc ++;
         return 0;
     }
 
@@ -460,6 +612,11 @@ int stepThread(Thread* t, Exception* e) {
         for (int i = 0; i < target_method->attributes_count; i++) {
             target_code = parseCodeAttribute(f->clazz, &target_method->attributes[i]);
             if (target_code != NULL) break;
+            if (i == target_method->attributes_count - 1) {
+                printLog(FATAL, "Malformed .class file: couldn't" 
+                    "find code atttribute for method");
+                exit(1);
+            }
         }
 
         // create new frame and transfer arguments
@@ -473,7 +630,13 @@ int stepThread(Thread* t, Exception* e) {
 
         // update thread state
         f->pc += 3; // advance caller BEFORE pushing the new frame
-        pushFrame(t, new_frame);
+        int callStackStatus = pushFrame(t, new_frame);
+        if (callStackStatus == -1) {
+            strcpy(e->name, "StackOverflowException");
+            strcpy(e->message, "Stack overflowed on call");
+            e->throw_pc = f->pc - 3;
+            return 1;
+        }
         
         // TODO:
         // I do NOT free target_code here because new_frame->code points to it.

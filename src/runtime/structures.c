@@ -39,6 +39,7 @@ Frame* createFrame(ClassFile* cf, code_attribute* ca) {
         printLog(FATAL, "Could not allocate space for operand stack");
         exit(0);
     }
+    frame->max_stack = ca->max_stack;
 
     frame->stack_pointer = 0;
     frame->clazz = cf;
@@ -82,11 +83,19 @@ Frame* popFrame(Thread* thread) {
 }
 
 void push(Frame* f, int32_t val) {
+    if (f->stack_pointer == f->max_stack) {
+        printLog(FATAL, "Tried to push over stack size");
+        exit(1);
+    }
     f->operand_stack[f->stack_pointer] = val;
     f->stack_pointer++;
 }
 
 int32_t pop(Frame* f) {
+    if (f->stack_pointer == 0) {
+        printLog(FATAL, "Tried to pop empty stack");
+        exit(1);
+    }
     f->stack_pointer--;
     return f->operand_stack[f->stack_pointer];
 }

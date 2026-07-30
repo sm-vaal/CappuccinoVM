@@ -16,6 +16,7 @@ typedef struct Frame {
     uint16_t max_locals;      // JUST FOR PRINTING!!! unused in VM
     int32_t* local_variables; // size max_locals
 
+    uint16_t max_stack;
     int32_t* operand_stack;   // size max_stack
     int stack_pointer;        // current top of the operand stack
     
