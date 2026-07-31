@@ -6,6 +6,7 @@
 #include "options.h"
 #include "runtime/vm.h"
 #include "runtime/structures.h"
+#include "runtime/objects.h"
 
 
 
@@ -41,6 +42,8 @@ int main(int argc, char** argv) {
     }
 
     // Initialize VM
+
+    // first, thread
     Thread* main_thread = createThread();
     Frame* entry_point_frame = createFrame(cf, entry_point, main_method->name_index);
     pushFrame(main_thread, entry_point_frame);
@@ -51,15 +54,19 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // second, exception
     Exception main_thread_exception = {
         .backtrace_depth = 0,
         .backtrace = stack_trace
     };
 
+    // third, allocate heap
+    Heap* heap = allocateHeap(256, 128); // TODO: READ FROM A FILE / COMMAND LINE
+
     int status = 0;
     while (status == 0) {
         printThread(main_thread);
-        status = stepThread(main_thread, &main_thread_exception);
+        status = stepThread(main_thread, &main_thread_exception, heap);
     }
 
     if (status == 2) {

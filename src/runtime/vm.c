@@ -1,5 +1,7 @@
 #include "vm.h"
 #include "../log.h"
+
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,7 +24,7 @@ static int count_arguments(const char* descriptor) {
 }
 
 // oh boy this is gonna be ugly
-int stepThread(Thread* t, Exception* e) {
+int stepThread(Thread* t, Exception* e, Heap* h) {
     // we run the current frame (duh)
     Frame* f = t->current_frame;
 
@@ -51,13 +53,21 @@ int stepThread(Thread* t, Exception* e) {
         [0x10] = &&bipush,
 
         [0x15] = &&iload,
+        [0x19] = &&aload,
         
         [0x1A] = &&iload_0,   [0x1B] = &&iload_1,
         [0x1C] = &&iload_2,   [0x1D] = &&iload_3,
+
+        [0x2A] = &&aload_0,   [0x2B] = &&aload_1,
+        [0x2C] = &&aload_2,   [0x2D] = &&aload_3,
         
-        [0x36] = &&istore,    [0x3B] = &&istore_0,
+        [0x36] = &&istore,    
+        [0x3A] = &&aload,     [0x3B] = &&istore_0,
         [0x3C] = &&istore_1,  [0x3D] = &&istore_2,
         [0x3E] = &&istore_3,
+
+        [0x4B] = &&astore_0,  [0x4C] = &&astore_1,
+        [0x4D] = &&astore_2,  [0x4E] = &&astore_3,
 
         [0x57] = &&pop,
         [0x59] = &&dup,
@@ -97,7 +107,10 @@ int stepThread(Thread* t, Exception* e) {
 
         [0xB1] = &&_return,
 
-        [0xB8] = &&invokestatic
+                                [0xB7] = &&invokespecial,
+        [0xB8] = &&invokestatic,
+
+        [0xBB] = &&new
     };
 
     goto *dispatch_table[op];
@@ -160,6 +173,14 @@ int stepThread(Thread* t, Exception* e) {
         return 0;
     }
 
+    // 19
+    aload: {
+        uint8_t index = f->code[f->pc + 1];
+        push(f, f->local_variables[index]);
+        f->pc += 2;
+        return 0;
+    }
+
     // 1a
     iload_0:
         push(f, f->local_variables[0]);
@@ -184,8 +205,40 @@ int stepThread(Thread* t, Exception* e) {
         f->pc++;
         return 0;
 
+    // 2a
+    aload_0: 
+        push(f, f->local_variables[0]);
+        f->pc++;
+        return 0;
+
+    // 2a
+    aload_1: 
+        push(f, f->local_variables[1]);
+        f->pc++;
+        return 0;
+
+    // 2a
+    aload_2: 
+        push(f, f->local_variables[2]);
+        f->pc++;
+        return 0;
+
+    // 2a
+    aload_3: 
+        push(f, f->local_variables[3]);
+        f->pc++;
+        return 0;
+
     // 36
     istore: {
+        uint8_t index = f->code[f->pc + 1];
+        f->local_variables[index] = pop(f);
+        f->pc += 2;
+        return 0;
+    }
+
+    // 3a
+    astore:{
         uint8_t index = f->code[f->pc + 1];
         f->local_variables[index] = pop(f);
         f->pc += 2;
@@ -213,6 +266,30 @@ int stepThread(Thread* t, Exception* e) {
     // 3e
     istore_3:
         f->local_variables[3] = pop(f);
+        f->pc ++;
+        return 0;
+
+    // 4b
+    astore_0:
+        f->local_variables[0] = pop(f);
+        f->pc ++;
+        return 0;
+    
+    // 4c
+    astore_1:
+        f->local_variables[0] = pop(f);
+        f->pc ++;
+        return 0;
+
+    // 4d
+    astore_2:
+        f->local_variables[0] = pop(f);
+        f->pc ++;
+        return 0;
+
+    // 4e
+    astore_3:
+        f->local_variables[0] = pop(f);
         f->pc ++;
         return 0;
 
@@ -595,6 +672,73 @@ int stepThread(Thread* t, Exception* e) {
         return 0;
     }
 
+    // b7. PAIN.
+    invokespecial: {
+        uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+        
+        // resolve method details from Constant Pool
+        cp_info* method_ref = &f->clazz->constant_pool[index];
+        cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
+        
+        const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
+        const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
+
+        // THIS IS AN OBJECT GUARD, we can't load anything yet so yep
+        // we'll deal with the standard libary later
+        // TODO: remove this guard
+        cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
+        const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
+
+        if (strcmp(target_class_name, "java/lang/Object") == 0 && strcmp(m_name, "<init>") == 0) {
+            // java/lang/Object.<init> takes 1 argument (the 'this' reference). 
+            // We must pop it off the stack and throw it away so the stack stays clean!
+            pop(f); 
+            
+            f->pc += 3; // Skip the invokespecial instruction
+            return 0;   // Keep cruising! No new frame created.
+        }
+
+        // search for the method (for now: look in the current class)
+        // TODO: implement superclass stuff
+        method_info* target_method = NULL;
+        for (int i = 0; i < f->clazz->methods_count; i++) {
+            const char* check_name = cpGetUtf8(f->clazz, f->clazz->methods[i].name_index);
+            const char* check_desc = cpGetUtf8(f->clazz, f->clazz->methods[i].descriptor_index);
+            
+            if (strcmp(m_name, check_name) == 0 && strcmp(m_desc, check_desc) == 0) {
+                target_method = &f->clazz->methods[i];
+                break;
+            }
+        }
+
+        if (target_method == NULL) {
+            printLog(FATAL, "Could not find special method %s%s", m_name, m_desc);
+            return -1;
+        }
+
+        // find the Code Attribute
+        code_attribute* target_code = NULL;
+        for (int i = 0; i < target_method->attributes_count; i++) {
+            target_code = parseCodeAttribute(f->clazz, &target_method->attributes[i]);
+            if (target_code != NULL) break;
+        }
+
+        // create new frame
+        Frame* new_frame = createFrame(f->clazz, target_code, target_method->name_index);
+        int num_args = count_arguments(m_desc);
+        
+        // Transfer arguments PLUS the 'this' object handle!
+        for (int i = num_args; i >= 0; i--) {
+            new_frame->local_variables[i] = pop(f);
+        }
+
+        // update thread state and push frame
+        f->pc += 3; 
+        pushFrame(t, new_frame);
+        
+        return 0;
+    }
+
     // b8. FAAAAAHHHHHH.
     invokestatic: {
         uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
@@ -660,6 +804,45 @@ int stepThread(Thread* t, Exception* e) {
         // I do NOT free target_code here because new_frame->code points to it.
         // I'll need to figure out memory management for code_attributes later
         // For now, leaks are acceptable
+
+        return 0;
+    }
+
+    // bb
+    new: {
+        uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+
+        cp_info* target_class_entry = &f->clazz->constant_pool[index];
+        if (target_class_entry->tag != CONSTANT_Class) {
+            printLog(FATAL, "OPCODE NEW operand does not point to a CONSTANT_Class entry!");
+            return -1;
+        }
+
+        const char* target_class_name = cpGetUtf8(f->clazz, target_class_entry->info.class_info.name_index);
+        if (target_class_name == NULL) {
+            printLog(FATAL, "OPCODE NEW tried to reference object that is not in class pool: %s", target_class_name);
+            return -1;
+        }
+
+        cp_info* this_class_entry = &f->clazz->constant_pool[f->clazz->this_class];
+        const char* this_class_name = cpGetUtf8(f->clazz, this_class_entry->info.class_info.name_index);
+
+        ClassFile* class_to_instantiate = NULL;
+
+        // TODO: resolve the class reference and allat
+        // for now, we'll just use the same class for everything
+        if (strcmp(target_class_name, this_class_name) == 0) {
+            class_to_instantiate = f->clazz;
+        } else {
+            printLog(FATAL, "VM does not know how to load external class yet: %s", target_class_name);
+            return -1;
+        }
+
+        uint32_t handle = allocateObject(class_to_instantiate, h, t);
+
+        push(f, handle);        
+
+        f->pc += 3;
 
         return 0;
     }

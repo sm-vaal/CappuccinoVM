@@ -5,8 +5,6 @@
 
 /*  AS PER THE SPECIFICATION 
 
-(file:///C:/Users/sergi/Desktop/docs.oracle.com/javase/specs/jvms/se6/html/ClassFile.doc.html)
-
     the structure of a file is:
 
     ClassFile {
@@ -218,6 +216,7 @@ void printClassFile(const ClassFile* file);
 // Returns:
 //      the string identifying constant[index]
 const char* cpGetUtf8(const ClassFile *file, uint16_t index);
+const char* cpGetClass(const ClassFile *file, uint16_t index);
 
 // Returns:
 //       NULL if the attribute is not a "Code" attribute,

@@ -2,6 +2,7 @@
 #define CAPPUCCINOVM_VM_H
 
 #include "structures.h"
+#include "objects.h"
 
 // To handle exceptions this is interesting at first
 typedef struct {
@@ -25,6 +26,7 @@ typedef struct {
 // Takes:
 //      - t: thread to step
 //      - e: exception buffer (where to store)
+//      - h: pre-allocated object heap
 // Returns:
 //      2 if the thread has finished running
 //      1 if there is an exception pending,
@@ -33,7 +35,7 @@ typedef struct {
 // Does:
 //      Runs a single bytecode instruction from "t"
 //      (via interpreter) and checks for exceptions
-int stepThread(Thread* t, Exception* e);
+int stepThread(Thread* t, Exception* e, Heap* h);
 
 
 // Takes:

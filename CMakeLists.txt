@@ -13,6 +13,7 @@ add_executable( CappuccinoVM
 
     src/runtime/vm.c
     src/runtime/structures.c
+    src/runtime/objects.c
 
     src/class_parser/parsing.c
 )
