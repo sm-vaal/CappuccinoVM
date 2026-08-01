@@ -38,7 +38,7 @@ typedef struct {
     uint32_t free_list_pop;  // where to pop (extract free indices on alloc) next
     uint32_t free_list_push; // where to push (insert free indices on GC) next
 
-    JavaObject* objects;
+    JavaObject** objects;
 } Heap;
 
 

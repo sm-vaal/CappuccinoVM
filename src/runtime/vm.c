@@ -106,7 +106,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0xAC] = &&ireturn,
 
         [0xB1] = &&_return,
-
+                                [0xB5] = &&putfield,
                                 [0xB7] = &&invokespecial,
         [0xB8] = &&invokestatic,
 
@@ -669,6 +669,58 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         if (t->current_frame == NULL) {
             return 2;
         }
+        return 0;
+    }
+
+    // b5
+    putfield: {
+        uint16_t cp_index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+
+        // resolve field details from caller Constant Pool
+        cp_info* field_ref = &f->clazz->constant_pool[cp_index];
+        cp_info* name_and_type = &f->clazz->constant_pool[field_ref->info.ref_info.name_and_type_index];
+        
+        const char* f_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
+        const char* f_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
+
+        int32_t value = pop(f);
+        uint32_t obj_handle = (uint32_t)pop(f);
+
+        // NullPointerException Guard
+        // in Java, handle '0' or any invalid index means you are touching a null ref
+        if (obj_handle == 0) {
+            raiseException(t, e, "NullPointerException", "tried to access NULL object");
+            return 1;
+        }
+
+        // resolve the object pointer from handle table
+        JavaObject* obj = getObject(obj_handle, h);
+        if (obj == NULL) {
+            printLog(FATAL, "VM Error: Invalid object handle ref %d", obj_handle);
+            return -1;
+        }
+
+        // find the field index offset inside the object's class metadata
+        int field_offset = -1;
+        for (int i = 0; i < obj->clazz->fields_count; i++) {
+            const char* check_name = cpGetUtf8(obj->clazz, obj->clazz->fields[i].name_index);
+            const char* check_desc = cpGetUtf8(obj->clazz, obj->clazz->fields[i].descriptor_index);
+
+            if (strcmp(f_name, check_name) == 0 && strcmp(f_desc, check_desc) == 0) {
+                field_offset = i;
+                break;
+            }
+        }
+
+        if (field_offset == -1) {
+            raiseException(t, e, "NoSuchFieldError: Field not found in class", "");
+            return -1;
+        }
+
+        // write the value into the allocated heap memory slot!
+        obj->fields[field_offset] = value;
+
+        f->pc += 3;
         return 0;
     }
 

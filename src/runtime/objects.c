@@ -13,16 +13,16 @@ Heap* allocateHeap(uint32_t max_objects, uint32_t gc_threshold) {
     h->free_list_pop = 0;
     h->free_list_push = 0;
 
-    h->free_list = malloc(sizeof(uint32_t) * max_objects);
+    h->free_list = malloc(sizeof(uint32_t) * max_objects - 1);
     if (h->free_list == NULL) goto heap_oom;
-    for (int i = 0; i < max_objects; i++) {
-        h->free_list[i] = i; // the free slots are 0, 1, ..., max_objects: ALL
+    for (int i = 0; i < max_objects - 1; i++) {
+        h->free_list[i] = i + 1; // the free slots are 0, 1, 2, ..., max_objects: ALL
     }
 
-    h->object_index_table = malloc(sizeof(uint32_t) * max_objects);
+    h->object_index_table = calloc(max_objects, sizeof(uint32_t));
     if (h->object_index_table == NULL) goto heap_oom;
 
-    h->objects = malloc(sizeof(JavaObject) * max_objects);
+    h->objects = calloc(max_objects, sizeof(JavaObject*));
     if (h->objects == NULL) goto heap_oom;
     h->next_object_index = 0;
 
@@ -52,7 +52,7 @@ void freeHeap(Heap* h) {
 JavaObject* getObject(uint32_t index, Heap* h) {
     if (index >= h->max_objects) return NULL; 
     uint32_t true_index = h->object_index_table[index];
-    JavaObject* obj = &h->objects[true_index];
+    JavaObject* obj = h->objects[true_index];
     return obj;
 }
 
@@ -80,15 +80,14 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread) {
     }
 
     uint32_t handle_index = h->free_list[h->free_list_pop];
-    h->free_list_pop = (h->free_list_pop + 1) % h->max_objects;
+    h->free_list_pop = (h->free_list_pop + 1) % (h->max_objects - 1);
 
-    h->object_index_table[handle_index] = h->next_object_index;
-    
-    h->objects[h->next_object_index] = (JavaObject) {
-        .clazz = clazz,
-        .fields = class_fields,
-        .handle_index = handle_index
-    };
+    h->object_index_table[handle_index] = handle_index;
+
+    h->objects[handle_index] = malloc(sizeof(JavaObject));
+    h->objects[handle_index]->fields = class_fields;
+    h->objects[handle_index]->handle_index = handle_index;
+    h->objects[handle_index]->clazz = clazz;
 
     h->next_object_index++;
 
