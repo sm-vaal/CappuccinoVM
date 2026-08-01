@@ -35,7 +35,7 @@ typedef struct {
 // Does:
 //      Runs a single bytecode instruction from "t"
 //      (via interpreter) and checks for exceptions
-int stepThread(Thread* t, Exception* e, Heap* h);
+int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht);
 
 
 // Takes:

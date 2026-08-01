@@ -3,6 +3,7 @@
 
 #include "log.h"
 #include "class_parser/parsing.h"
+#include "class_parser/hash.h"
 #include "options.h"
 #include "runtime/vm.h"
 #include "runtime/structures.h"
@@ -63,10 +64,13 @@ int main(int argc, char** argv) {
     // third, allocate heap
     Heap* heap = allocateHeap(256, 128); // TODO: READ FROM A FILE / COMMAND LINE
 
+    // fourth, allocate dictionary for loaded classes
+    ClassFileHashTable* dict = create_hash_table(32768); // TODO: READ FROM A FILE / COMMAND LINE
+
     int status = 0;
     while (status == 0) {
         printThread(main_thread);
-        status = stepThread(main_thread, &main_thread_exception, heap);
+        status = stepThread(main_thread, &main_thread_exception, heap, dict);
     }
 
     if (status == 2) {

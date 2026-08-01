@@ -2,6 +2,7 @@
 #define CAPPUCCINOVM_PARSING_H
 
 #include <stdint.h>
+#include "hash.h"
 
 /*  AS PER THE SPECIFICATION 
 
@@ -141,7 +142,7 @@ typedef struct {
     attribute_info* attributes; // attributes_count size
 } method_info;
 
-typedef struct {
+typedef struct ClassFile {
     uint32_t magic;
     uint16_t minor_version;
     uint16_t major_version;
@@ -198,11 +199,31 @@ typedef struct {
 //      or NULL if it couldn't load it.
 ClassFile* parseClassFile(const char* path);
 
+
+// Takes:
+//      -symbolic_name: symbolic name to the class
+//      -ht: hash table
+// Returns:
+//      the pointer to the allocated classfile
+ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable* ht);
+
+
+// Takes:
+//      - base_path: The root directory to search in (e.g., ".", "./classes")
+//      - class_name: The symbolic name (e.g., "java/lang/Math")
+// Returns:
+//      A newly allocated string containing the full OS path.
+//      (e.g., "./classes/java/lang/Math.class")
+//      YOU MUST FREE THIS STRING AFTER FOPEN!
+char* resolve_symbolic_class_path(const char* base_path, const char* class_name);
+
+
 // Takes: 
 //      -file: class file struct pointer
 // Returns:
 //      0 if successful, -1 if not
 int freeClassFile(ClassFile* file);
+
 
 // Takes: 
 //      -file: class file struct pointer
@@ -210,13 +231,14 @@ int freeClassFile(ClassFile* file);
 //      prints, in a structured way, the parsed class file
 void printClassFile(const ClassFile* file);
 
+
 // Takes:
 //      -file: class file struct pointer
 //      -index: the index of the constant
 // Returns:
 //      the string identifying constant[index]
 const char* cpGetUtf8(const ClassFile *file, uint16_t index);
-const char* cpGetClass(const ClassFile *file, uint16_t index);
+
 
 // Returns:
 //       NULL if the attribute is not a "Code" attribute,
@@ -238,19 +260,23 @@ const char* cpGetClass(const ClassFile *file, uint16_t index);
 */
 code_attribute* parseCodeAttribute(const ClassFile* cf, const attribute_info* attr);
 
+
 // Does:
 //       Frees the dynamically allocated memory inside a Code_attribute
 void freeCodeAttribute(code_attribute* code_attr);
 
+
 // Does:
 //       Prints the code_attribute in a readable form
 void printCodeAttribute(const code_attribute* code_attr);
+
 
 // Takes:
 //      - cf: class file to search in
 // Returns: 
 //      pointer to the main method, NULL if not found
 method_info* findMainMethod(const ClassFile* cf);
+
 
 // Takes:
 //      - cf: class file to search in

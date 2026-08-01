@@ -16,6 +16,7 @@ add_executable( CappuccinoVM
     src/runtime/objects.c
 
     src/class_parser/parsing.c
+    src/class_parser/hash.c
 )
  
 

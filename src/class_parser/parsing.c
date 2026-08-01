@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
 #include "parsing.h"
 #include "../log.h"
 
@@ -311,6 +312,52 @@ int freeClassFile(ClassFile* file) {
 
     free(file);
     return 0;
+}
+
+// Takes:
+//      - base_path: The root directory to search in (e.g., ".", "./classes")
+//      - class_name: The symbolic name (e.g., "java/lang/Math")
+// Returns:
+//      A newly allocated string containing the full OS path.
+//      (e.g., "./classes/java/lang/Math.class")
+//      YOU MUST FREE THIS STRING AFTER FOPEN!
+char* resolve_symbolic_class_path(const char* base_path, const char* class_name) {
+    if (base_path == NULL || class_name == NULL) return NULL;
+
+    // Calculate exact memory needed:
+    // length of base + 1 for '/' + length of name + 6 for ".class" + 1 for '\0'
+    size_t needed_length = strlen(base_path) + 1 + strlen(class_name) + 6 + 1;
+
+    char* full_path = malloc(needed_length);
+    if (full_path == NULL) {
+        printLog(FATAL, "Failed to allocate memory for class path resolution");
+        exit(1);
+    }
+
+    // Safely format the string!
+    snprintf(full_path, needed_length, "%s/%s.class", base_path, class_name);
+
+    return full_path;
+}
+
+ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable* ht) {
+    ClassFile* cf = hash_table_get(ht, symbolic_name);
+    if (cf != NULL) return cf;
+
+    // if it was null, it was NOT loaded
+    char* path = resolve_symbolic_class_path(".", symbolic_name);
+
+    cf = parseClassFile(path);
+    free(path);
+
+    if (cf == NULL) {
+        printLog(FATAL, "Unable to find class %s at path %s", symbolic_name, path);
+        return NULL;
+    }
+
+    hash_table_set(ht, symbolic_name, cf);
+
+    return cf;
 }
 
 void printClassFile(const ClassFile* file) {

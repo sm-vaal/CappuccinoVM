@@ -24,7 +24,7 @@ static int count_arguments(const char* descriptor) {
 }
 
 // oh boy this is gonna be ugly
-int stepThread(Thread* t, Exception* e, Heap* h) {
+int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     // we run the current frame (duh)
     Frame* f = t->current_frame;
 
@@ -676,58 +676,64 @@ int stepThread(Thread* t, Exception* e, Heap* h) {
     invokespecial: {
         uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
         
-        // resolve method details from Constant Pool
+        // resolve method details from the CALLER'S Constant Pool
         cp_info* method_ref = &f->clazz->constant_pool[index];
         cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
         
         const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
         const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
 
-        // THIS IS AN OBJECT GUARD, we can't load anything yet so yep
-        // we'll deal with the standard libary later
-        // TODO: remove this guard
+        // resolve the target class name
         cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
         const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
 
+        // object Guard
         if (strcmp(target_class_name, "java/lang/Object") == 0 && strcmp(m_name, "<init>") == 0) {
-            // java/lang/Object.<init> takes 1 argument (the 'this' reference). 
-            // We must pop it off the stack and throw it away so the stack stays clean!
             pop(f); 
-            
-            f->pc += 3; // Skip the invokespecial instruction
-            return 0;   // Keep cruising! No new frame created.
+            f->pc += 3;
+            return 0; 
         }
 
-        // search for the method (for now: look in the current class)
-        // TODO: implement superclass stuff
+        ClassFile* target_class_file = get_class_file_symbolic(target_class_name, ht);
+
+        if (target_class_file == NULL) {
+            return -1; // Halt if class loading failed
+        }
+
+        // search for the method in the TARGET class
         method_info* target_method = NULL;
-        for (int i = 0; i < f->clazz->methods_count; i++) {
-            const char* check_name = cpGetUtf8(f->clazz, f->clazz->methods[i].name_index);
-            const char* check_desc = cpGetUtf8(f->clazz, f->clazz->methods[i].descriptor_index);
+        for (int i = 0; i < target_class_file->methods_count; i++) {
+            const char* check_name = cpGetUtf8(target_class_file, target_class_file->methods[i].name_index);
+            const char* check_desc = cpGetUtf8(target_class_file, target_class_file->methods[i].descriptor_index);
             
             if (strcmp(m_name, check_name) == 0 && strcmp(m_desc, check_desc) == 0) {
-                target_method = &f->clazz->methods[i];
+                target_method = &target_class_file->methods[i];
                 break;
             }
         }
 
         if (target_method == NULL) {
-            printLog(FATAL, "Could not find special method %s%s", m_name, m_desc);
+            printLog(FATAL, "Could not find special method %s%s in class %s", m_name, m_desc, target_class_name);
             return -1;
         }
 
         // find the Code Attribute
         code_attribute* target_code = NULL;
         for (int i = 0; i < target_method->attributes_count; i++) {
-            target_code = parseCodeAttribute(f->clazz, &target_method->attributes[i]);
+            target_code = parseCodeAttribute(target_class_file, &target_method->attributes[i]);
             if (target_code != NULL) break;
         }
 
-        // create new frame
-        Frame* new_frame = createFrame(f->clazz, target_code, target_method->name_index);
+        if (target_code == NULL) {
+            printLog(FATAL, "Method %s%s has no Code attribute", m_name, m_desc);
+            return -1;
+        }
+
+        // create new frame  in the context of target_class_file
+        Frame* new_frame = createFrame(target_class_file, target_code, target_method->name_index);
         int num_args = count_arguments(m_desc);
         
-        // Transfer arguments PLUS the 'this' object handle!
+        // Transfer arguments PLUS the 'this' object handle
         for (int i = num_args; i >= 0; i--) {
             new_frame->local_variables[i] = pop(f);
         }
@@ -739,48 +745,56 @@ int stepThread(Thread* t, Exception* e, Heap* h) {
         return 0;
     }
 
-    // b8. FAAAAAHHHHHH.
+    // b8
     invokestatic: {
         uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
         
-        // resolve the method name and descriptor from the Constant Pool
+        // resolve the method details from the CALLER'S Constant Pool
         cp_info* method_ref = &f->clazz->constant_pool[index];
         cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
         
         const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
         const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
 
-        // search the current class for this method
+        // Resolve the target class name
+        cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
+        const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
+
+        ClassFile* target_class_file = get_class_file_symbolic(target_class_name, ht);
+        if (target_class_file == NULL) {
+            return -1; // Loader failed, halt
+        }
+
+        // Search the TARGET class for this method
         method_info* target_method = NULL;
-        for (int i = 0; i < f->clazz->methods_count; i++) {
-            const char* check_name = cpGetUtf8(f->clazz, f->clazz->methods[i].name_index);
-            const char* check_desc = cpGetUtf8(f->clazz, f->clazz->methods[i].descriptor_index);
+        for (int i = 0; i < target_class_file->methods_count; i++) {
+            const char* check_name = cpGetUtf8(target_class_file, target_class_file->methods[i].name_index);
+            const char* check_desc = cpGetUtf8(target_class_file, target_class_file->methods[i].descriptor_index);
             
             if (strcmp(m_name, check_name) == 0 && strcmp(m_desc, check_desc) == 0) {
-                target_method = &f->clazz->methods[i];
+                target_method = &target_class_file->methods[i];
                 break;
             }
         }
 
         if (target_method == NULL) {
-            printLog(FATAL, "Could not find static method %s%s", m_name, m_desc);
+            printLog(FATAL, "Could not find static method %s%s in class %s", m_name, m_desc, target_class_name);
             return -1;
         }
 
-        // find the Code Attribute
+        // find the Code Attribute within the target class attributes
         code_attribute* target_code = NULL;
         for (int i = 0; i < target_method->attributes_count; i++) {
-            target_code = parseCodeAttribute(f->clazz, &target_method->attributes[i]);
+            target_code = parseCodeAttribute(target_class_file, &target_method->attributes[i]);
             if (target_code != NULL) break;
             if (i == target_method->attributes_count - 1) {
-                printLog(FATAL, "Malformed .class file: couldn't" 
-                    "find code atttribute for method");
+                printLog(FATAL, "Malformed .class file: couldn't find code attribute for method");
                 exit(1);
             }
         }
 
-        // create new frame and transfer arguments
-        Frame* new_frame = createFrame(f->clazz, target_code, target_method->name_index);
+        // create new frame executing inside the target class context
+        Frame* new_frame = createFrame(target_class_file, target_code, target_method->name_index);
         int num_args = count_arguments(m_desc);
         
         // pop them in reverse order (top of stack is the LAST argument)
@@ -799,7 +813,7 @@ int stepThread(Thread* t, Exception* e, Heap* h) {
             freeFrame(new_frame); // never got pushed, so it was leaking otherwise
             return 1;
         }
-        
+
         // TODO:
         // I do NOT free target_code here because new_frame->code points to it.
         // I'll need to figure out memory management for code_attributes later
@@ -827,14 +841,8 @@ int stepThread(Thread* t, Exception* e, Heap* h) {
         cp_info* this_class_entry = &f->clazz->constant_pool[f->clazz->this_class];
         const char* this_class_name = cpGetUtf8(f->clazz, this_class_entry->info.class_info.name_index);
 
-        ClassFile* class_to_instantiate = NULL;
-
-        // TODO: resolve the class reference and allat
-        // for now, we'll just use the same class for everything
-        if (strcmp(target_class_name, this_class_name) == 0) {
-            class_to_instantiate = f->clazz;
-        } else {
-            printLog(FATAL, "VM does not know how to load external class yet: %s", target_class_name);
+        ClassFile* class_to_instantiate = get_class_file_symbolic(target_class_name, ht);
+        if (class_to_instantiate == NULL) { // the function called prev printed the error already
             return -1;
         }
 
