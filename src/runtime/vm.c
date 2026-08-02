@@ -52,6 +52,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         
         [0x10] = &&bipush,
 
+        [0x12] = &&ldc,
+
         [0x15] = &&iload,
         [0x19] = &&aload,
         
@@ -162,6 +164,35 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         int8_t val = (int8_t) f->code[f->pc + 1];
         push(f, val);
         f->pc += 2; // opcode + operand
+        return 0;
+    }
+
+    // 12
+    ldc: {
+        // ldc only takes a 1-byte index!
+        uint8_t index = f->code[f->pc + 1]; 
+        
+        cp_info* entry = &f->clazz->constant_pool[index];
+
+        if (entry->tag == CONSTANT_Integer) {
+            push(f, entry->info.integer_info.bytes);
+        } 
+        else if (entry->tag == CONSTANT_Float) {
+            push(f, entry->info.float_info.bytes);
+        } 
+        else if (entry->tag == CONSTANT_String) {
+            const char* str_val = cpGetUtf8(f->clazz, entry->info.string_info.string_index);
+            
+            // TODO: For implement strings porperly later
+            printLog(FATAL, "ldc: String instantiation not yet implemented. Tried to load: \"%s\"", str_val);
+            return -1;
+        } 
+        else {
+            printLog(FATAL, "ldc: Unsupported constant pool tag %d", entry->tag);
+            return -1;
+        }
+
+        f->pc += 2;
         return 0;
     }
 

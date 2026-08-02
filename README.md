@@ -34,3 +34,8 @@ Options:
 - [ ] Broader standard library support
 - [ ] Multithreading
 - [ ] JNI compatibility
+
+## Licensing
+CappuccinoVM is licensed under the MIT License. 
+This project uses GNU Classpath as its standard library provider, located in `gnu_classpath/`, which is licensed under the GPLv2 with Classpath Exception. 
+Linking this standard library with CappuccinoVM does not subject the host VM to the terms of the GPL.
