@@ -192,6 +192,16 @@ int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
 StringLayout resolve_string_layout(ClassFile* string_class);
 
 // Takes:
+//      -source: pointer to classfile to check
+//      -target_class_name: class name to compare to (source instanceof target)
+//      -ht: class dictionary
+// Returns:
+//      0 if not instance of
+//      1 if instance of
+int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHashTable* ht);
+
+
+// Takes:
 //      -h: heap to perform GC on
 //      -active_thread: thread with the lifetime info to GC on
 // Returns:

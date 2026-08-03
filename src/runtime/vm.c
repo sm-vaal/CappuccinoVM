@@ -55,13 +55,13 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     static void* dispatch_table[] = {
         [0 ... 255] = &&unimplemented, 
 
-        [0x01] = &&aconst_null,
+        [0x00] = &&nop,       [0x01] = &&aconst_null,
         [0x02] = &&iconst_m1, [0x03] = &&iconst_0,
         [0x04] = &&iconst_1,  [0x05] = &&iconst_2,
         [0x06] = &&iconst_3,  [0x07] = &&iconst_4,
         [0x08] = &&iconst_5,
         
-        [0x10] = &&bipush,
+        [0x10] = &&bipush,    [0x11] = &&sipush,
 
         [0x12] = &&ldc,
 
@@ -73,7 +73,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         [0x2A] = &&aload_0,   [0x2B] = &&aload_1,
         [0x2C] = &&aload_2,   [0x2D] = &&aload_3,
-        
+
+        [0x34] = &&caload,
         [0x36] = &&istore,    
         [0x3A] = &&aload,     [0x3B] = &&istore_0,
         [0x3C] = &&istore_1,  [0x3D] = &&istore_2,
@@ -113,6 +114,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x9F] = &&if_icmpeq, [0xA0] = &&if_icmpne,
         [0xA1] = &&if_icmplt, [0xA2] = &&if_icmpge,
         [0xA3] = &&if_icmpgt, [0xA4] = &&if_icmple,
+        [0xA5] = &&if_acmpeq, [0xA6] = &&if_acmpne,
         
         [0xA7] = &&_goto,
 
@@ -127,11 +129,16 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0xBB] = &&new,           [0xBC] = &&newarray,
                                   [0xBE] = &&arraylength,
 
+        [0xC0] = &&checkcast,     [0xC1] = &&instanceof, 
         [0xC7] = &&ifnonnull
     };
 
     goto *dispatch_table[op];
 
+    // 00
+    nop:
+        f->pc++;
+        return 0;
 
     // 01
     aconst_null:
@@ -186,6 +193,14 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     bipush: {
         int8_t val = (int8_t) f->code[f->pc + 1];
         push(f, val);
+        f->pc += 2; // opcode + operand
+        return 0;
+    }
+
+    // 11 
+    sipush: {
+        int16_t val = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        push(f, (int32_t) val);
         f->pc += 2; // opcode + operand
         return 0;
     }
@@ -282,6 +297,34 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         push(f, f->local_variables[3]);
         f->pc++;
         return 0;
+
+    // 34
+    caload: {
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        JavaObject* arr_object = getObject(arr_handle, h);
+
+        if (arr_object->kind != OBJ_ARRAY || arr_object->as.array.elem_type != ARR_CHAR) {
+            printLog(FATAL, "Tried to CALOAD from a non-chararray object");
+            exit(1);
+        }
+
+        if (arr_object->as.array.length < index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "Index out of bounds for char array access");
+            printLog(WARNING, "Index was %d", index);
+            f->pc++;
+            return 1;
+        }
+
+        uint16_t* arr_chars = (uint16_t*) arr_object->as.array.data;
+
+        uint16_t elem = arr_chars[index];
+
+        push(f, elem);
+        f->pc++;
+        return 0;
+    }
 
     // 36
     istore: {
@@ -689,6 +732,38 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // a5
+    if_acmpeq: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+
+        int32_t value2 = pop(f); // Top of stack
+        int32_t value1 = pop(f); // Deeper element
+
+        if (value1 == value2) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        
+        return 0;
+    }
+
+    // a6
+    if_acmpne: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+
+        int32_t value2 = pop(f); // Top of stack
+        int32_t value1 = pop(f); // Deeper element
+
+        if (value1 != value2) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
+        
+        return 0;
+    }
+
     // a7
     _goto: {
         int16_t offset = (int16_t) (
@@ -910,7 +985,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
             const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
 
-            int native_status = runNative(target_class_name, m_name, m_desc, t, h);
+            int native_status = runNative(target_class_name, m_name, m_desc, t, h, ht);
 
             if (native_status == 0) {
                 f->pc += 3;
@@ -1065,7 +1140,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         if (target_method->access_flags & ACC_NATIVE) {
-            int native_status = runNative(target_class_name, m_name, m_desc, t, h);
+            int native_status = runNative(target_class_name, m_name, m_desc, t, h, ht);
 
             if (native_status == 0) {
                 f->pc += 3;
@@ -1178,6 +1253,68 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         push(f, len);
 
         f->pc++;
+        return 0;
+    }
+
+    // c0
+    checkcast: {
+        int16_t index = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+
+        uint32_t object_handle = pop(f);
+
+        if (object_handle == 0) { // per spec, null just exits
+            push(f, object_handle);
+            f->pc += 3;
+            return 0;
+        }
+
+        JavaObject* object = getObject(object_handle, h);
+
+        cp_info* class_cp = &f->clazz->constant_pool[index];
+        if (class_cp->tag != CONSTANT_Class) {
+            printLog(FATAL, "checkcast: operand does not point to a CONSTANT_Class entry");
+            return -1;
+        }
+
+        const char* target_class = cpGetUtf8(f->clazz, class_cp->info.class_info.name_index);
+        
+        if (is_instance_of(object->as.instance.clazz, target_class, ht)) {
+            f->pc += 3;
+            push(f, object_handle);
+            return 0;
+        } else {
+            raiseException(t, e, "ClassCastException", "checkcast failed");
+            f->pc += 3;
+            return 1;
+        }
+
+    }
+
+    // c1
+    instanceof: {
+        int16_t index = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+
+        uint32_t object_handle = pop(f);
+
+        if (object_handle == 0) { // per spec, null returns false
+            push(f, 0);
+            f->pc += 3;
+            return 0;
+        }
+
+        JavaObject* object = getObject(object_handle, h);
+
+        cp_info* class_cp = &f->clazz->constant_pool[index];
+        if (class_cp->tag != CONSTANT_Class) {
+            printLog(FATAL, "instanceof: operand does not point to a CONSTANT_Class entry");
+            return -1;
+        }
+
+        const char* target_class = cpGetUtf8(f->clazz, class_cp->info.class_info.name_index);
+        
+        push(f, is_instance_of(object->as.instance.clazz, target_class, ht));
+
+        f->pc += 3;
         return 0;
     }
 

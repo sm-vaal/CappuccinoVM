@@ -91,6 +91,8 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassF
     h->objects[handle_index]->handle_index = handle_index;
     h->objects[handle_index]->as.instance.clazz = clazz;
 
+    h->objects[handle_index]->kind = OBJ_INSTANCE;
+
     h->next_object_index++;
 
     return handle_index;
@@ -155,6 +157,8 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
     h->objects[handle_index]->as.array.length = count;
     h->objects[handle_index]->as.array.data = data;
     h->objects[handle_index]->as.array.elem_size_bytes = elem_size_bytes;
+
+    h->objects[handle_index]->kind = OBJ_ARRAY;
 
     h->next_object_index++;
 
@@ -328,6 +332,34 @@ int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
     return -1;
 }
 
+int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHashTable* ht) {
+    ClassFile* current = source;
+
+    while (current != NULL) {
+        // current class's name from its own constant pool
+        cp_info* class_entry = &current->constant_pool[current->this_class];
+        const char* current_name = cpGetUtf8(current, class_entry->info.class_info.name_index);
+
+        // exact match
+        if (strcmp(current_name, target_class_name) == 0) {
+            return 1;
+        }
+
+        // if we hit java/lang/Object and haven't matched, we can't go higher
+        if (current->super_class == 0) {
+            break;
+        }
+
+        // move up to the parent class
+        cp_info* super_entry = &current->constant_pool[current->super_class];
+        const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
+        
+        current = get_class_file_symbolic(super_name, ht);
+    }
+
+    // no match
+    return 0;
+}
 
 // TODO: garbage collection comes WAAAY later. Now it's a pain
 int garbageCollection(Heap* h, Thread* active_thread) {

@@ -3,6 +3,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 // TODO: change this approach to a hash table or something with O(1) lookup
 
@@ -10,16 +11,20 @@ typedef struct {
     const char* class_name;
     const char* m_name;
     const char* m_desc;
-    int (*methodFunc)(Thread*, Heap*); // function to hook on method call
+    int (*methodFunc)(Thread*, Heap*, ClassFileHashTable*); // function to hook on method call
 } NativeHook;
 
-int arraycopy(Thread* t, Heap* h);
-int _print(Thread* t, Heap* h);
+int arraycopy(Thread* t, Heap* h, ClassFileHashTable* ht);
+int _print(Thread* t, Heap* h, ClassFileHashTable* ht);
+int _read(Thread* t, Heap* h, ClassFileHashTable* ht);
 
-int runNative(const char* class_name, const char* m_name, const char* m_desc, Thread* t, Heap* h) {
+int runNative(const char* class_name, const char* m_name, const char* m_desc, 
+             Thread* t, Heap* h, ClassFileHashTable* ht) {
     static const NativeHook hooks[] = {
         {"java/lang/VMSystem", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", arraycopy},
-        {"VMout", "_print", "(Ljava/lang/String;)V", _print}
+        {"VMnatives", "_print", "(Ljava/lang/String;)V", _print},
+        {"VMnatives", "_read", "(I)Ljava/lang/String;", _read}
+
     };
 
     int native_status = -1;
@@ -29,14 +34,14 @@ int runNative(const char* class_name, const char* m_name, const char* m_desc, Th
             if (strcmp(m_name, hooks[i].m_name) == 0)
                 if (strcmp(m_desc, hooks[i].m_desc) == 0) {
                     printLog(INFO, "Hooked %s %s.%s to native", class_name, m_name, m_desc);
-                    native_status = hooks[i].methodFunc(t, h);
+                    native_status = hooks[i].methodFunc(t, h, ht);
         }
     }
 
     return native_status;
 }
 
-int arraycopy(Thread* t, Heap* h) {
+int arraycopy(Thread* t, Heap* h, ClassFileHashTable* ht) {
 
     int32_t  length     = pop(t->current_frame);
     int32_t  dst_pos    = pop(t->current_frame);
@@ -79,8 +84,8 @@ int arraycopy(Thread* t, Heap* h) {
     return 0;
 }
 
-// this is a temporary custom placeholder until I can initialize System
-int _print(Thread* t, Heap* h) {
+// this is a temporary custom placeholder until I can initialize System properly
+int _print(Thread* t, Heap* h, ClassFileHashTable* ht) {
     uint32_t str_handle = pop(t->current_frame);
 
     if (str_handle == 0) {
@@ -101,5 +106,29 @@ int _print(Thread* t, Heap* h) {
         putchar((char) chars[i]); 
     }
     
+    return 0;
+}
+
+int _read(Thread* t, Heap* h, ClassFileHashTable* ht) {
+    int32_t len = pop(t->current_frame);
+
+    char* chars = calloc(len, sizeof(char));
+    if (chars == NULL) {
+        printLog(FATAL, "Failed to allocate buffer for terminal read");
+        exit(1);
+    }
+
+    if (chars != fgets(chars, len, stdin)) {
+        printLog(WARNING, "fgets() failed in _read hook. String may be garbage");
+    }
+
+    chars[strcspn(chars, "\r\n")] = 0;
+
+    uint32_t string_handle = createStringObject(chars, strlen(chars), h, t, ht);
+
+    push(t->current_frame, string_handle);
+
+    free(chars);
+
     return 0;
 }
