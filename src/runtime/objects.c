@@ -96,7 +96,7 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread) {
     return handle_index;
 }
 
-uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype) {
+uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t count) {
     if (h->next_object_index == h->gc_threshold) {
         garbageCollection(h, active_thread);
     }
@@ -107,8 +107,7 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype) {
     }
 
     Frame* f = active_thread->current_frame;
-    int32_t count = pop(f);
-    if (count <= 0) {
+    if (count < 0) {
         printLog(FATAL, "Tried to allocate a <=0 size array");
         exit(1);
     }
@@ -164,21 +163,21 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
     ClassFile* string_class = get_class_file_symbolic("java/lang/String", ht);
     if (string_class == NULL) return 0;
 
-    uint32_t handle = allocateObject(string_class, h, t);
-    JavaObject* str_obj = getObject(handle, h);
-    uint32_t array_handle = allocateArray(h, t, ARR_CHAR);
+    // the backing char array
 
-    // This is EXPLICITLY made to work with GNU CLASSPATH ONLY, 
-    // anything else working is pure luck
-    
-    // In the object:
+    uint32_t array_handle = allocateArray(h, t, ARR_CHAR, length);
+    JavaObject* array_obj = getObject(array_handle, h);
+    memcpy(array_obj->as.array.data, utf8_bytes, length); // or decode, ASCII fast path fine for now
 
-    // handle of the char array set fast with pointer magic (or do I fuck endianness?)
-    *(uint32_t*)(&str_obj->as.instance.fields[4]) = array_handle;
-    // length
-    *(uint16_t*)(&str_obj->as.instance.fields[4]) = length;
+    //  String instance
+    uint32_t str_handle = allocateObject(string_class, h, t);
+    JavaObject* str_obj = getObject(str_handle, h);
 
-    return handle;
+    // NOTE: this should vary by platform. works on GNU CLASSPATH
+    const int STRING_VALUE_FIELD_SLOT = 4;
+    str_obj->as.instance.fields[STRING_VALUE_FIELD_SLOT] = array_handle;
+
+    return str_handle;
 }
 
 

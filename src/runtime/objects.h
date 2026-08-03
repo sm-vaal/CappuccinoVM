@@ -93,9 +93,11 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread);
 //      -h: pointer to the heap to put it into
 //      -active_thread: the current thread, for GC
 //      -atype: type of array
+//      -count: # of elements
 // Returns:
 //      the index IN THE OBJECT INDEX TABLE of the allocated object
-uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype);
+uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t count);
+
 
 // Takes:
 //      -utf8_bytes: the bytes of the string

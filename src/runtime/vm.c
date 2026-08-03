@@ -108,7 +108,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0xAC] = &&ireturn,
 
         [0xB1] = &&_return,     [0xB2] = &&getstatic,
-                                [0xB5] = &&putfield,
+        [0xB4] = &&getfield,    [0xB5] = &&putfield,
                                 [0xB7] = &&invokespecial,
         [0xB8] = &&invokestatic,
 
@@ -186,7 +186,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
             push(f, str_handle);
         } 
-        
+
         else {
             printLog(FATAL, "ldc: Unsupported constant pool tag %d", entry->tag);
             return -1;
@@ -759,6 +759,53 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;       
     }
 
+    // b4
+    getfield: {
+        uint16_t cp_index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+
+        cp_info* field_ref = &f->clazz->constant_pool[cp_index];
+        cp_info* name_and_type = &f->clazz->constant_pool[field_ref->info.ref_info.name_and_type_index];
+        
+        const char* f_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
+        const char* f_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
+
+        uint32_t obj_handle = (uint32_t)pop(f);
+
+        if (obj_handle == 0) {
+            raiseException(t, e, "NullPointerException", "tried to access NULL object");
+            return 1;
+        }
+
+        // resolve the object pointer from handle table
+        JavaObject* obj = getObject(obj_handle, h);
+        if (obj == NULL) {
+            printLog(FATAL, "VM Error: Invalid object handle ref %d", obj_handle);
+            return -1;
+        }
+
+        // find the field index offset inside the object's class metadata
+        int field_offset = -1;
+        for (int i = 0; i < obj->as.instance.clazz->fields_count; i++) {
+            const char* check_name = cpGetUtf8(obj->as.instance.clazz, obj->as.instance.clazz->fields[i].name_index);
+            const char* check_desc = cpGetUtf8(obj->as.instance.clazz, obj->as.instance.clazz->fields[i].descriptor_index);
+
+            if (strcmp(f_name, check_name) == 0 && strcmp(f_desc, check_desc) == 0) {
+                field_offset = i;
+                break;
+            }
+        }
+
+        if (field_offset == -1) {
+            raiseException(t, e, "NoSuchFieldError: Field not found in class", "");
+            return 1;
+        }
+
+        push(f, obj->as.instance.fields[field_offset]);
+
+        f->pc += 3;
+        return 0;
+    }
+
     // b5
     putfield: {
         uint16_t cp_index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
@@ -1005,7 +1052,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     newarray: {
         uint8_t atype = f->code[f->pc + 1];
 
-        uint32_t arr_handle = allocateArray(h, t, atype);
+        uint32_t arr_handle = allocateArray(h, t, atype, pop(f));
 
         push(f, arr_handle);        
 
