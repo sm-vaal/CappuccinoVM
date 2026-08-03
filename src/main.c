@@ -13,10 +13,8 @@
 
 int main(int argc, char** argv) {
 
-    // TODO: read from cli options. for now, fatal only, to prevent crap
-    setLog(INFO);
-
     cli_options opt = parseOptions(argc, argv);
+    setLog(opt.loglevel);
 
     ClassFile* cf = parseClassFile(opt.class_file);
 

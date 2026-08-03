@@ -47,10 +47,12 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht);
 //      create the exception properly, including the thread's call stack
 void raiseException(Thread* t, Exception* e, const char* name, const char* message);
 
+
 // Takes:
 //      -e: pointer to an exception
 // Does:
 //      print info about it
 void printException(Exception* e);
+
 
 #endif

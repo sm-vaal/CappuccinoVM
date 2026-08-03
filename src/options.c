@@ -7,6 +7,8 @@ void showUsage(char** argv);
 int verbose_fn(int argc, char** argv, int current_index, cli_options* opt);
 int dump_fn(int argc, char** argv, int current_index, cli_options* opt);
 int show_stack_fn(int argc, char** argv, int current_index, cli_options* opt);
+int log_fn(int argc, char** argv, int current_index, cli_options* opt);
+int help_fn(int argc, char** argv, int current_index, cli_options* opt);
 
 typedef struct {
     const char* sh; // short (-v)
@@ -20,7 +22,9 @@ typedef struct {
 const static argtype argtable[] = {
     {"-v", "--verbose", 0, verbose_fn},
     {"-d", "--dump",    0, dump_fn},
-    {"-s", "--show-stack", 0, show_stack_fn}
+    {"-s", "--show-stack", 0, show_stack_fn},
+    {"-l", "--log", 1, log_fn},
+    {"-h", "--help", 0, help_fn}
 };
 
 const size_t argtable_size = sizeof(argtable) / sizeof(argtable[0]);
@@ -36,7 +40,8 @@ cli_options parseOptions(int argc, char** argv) {
         .verbose = 0,
         .dump_only = 0,
         .show_stack = 0,
-        .class_file = NULL
+        .class_file = NULL,
+        .loglevel = FATAL
     };
 
     for (int i = 1; i < argc; i++) {
@@ -84,10 +89,25 @@ int show_stack_fn(int argc, char** argv, int current_index, cli_options* opt) {
     return 0;
 }
 
+int log_fn(int argc, char** argv, int current_index, cli_options* opt) {
+    if (strcmp(argv[current_index + 1], "INFO") == 0) opt->loglevel = INFO;
+    else if (strcmp(argv[current_index + 1], "WARNING") == 0) opt->loglevel = WARNING;
+    else if (strcmp(argv[current_index + 1], "FATAL") == 0) opt->loglevel = FATAL;
+    return 0;
+}
+
+int help_fn(int argc, char** argv, int current_index, cli_options* opt) {
+    showUsage(argv);
+    exit(0);
+}
+
 void showUsage(char** argv) {
     printf("USAGE: %s path/to/your/file.class [options]\n"
            "OPTIONS:\n"
-           "\t-v / --verbose : more printing\n"
-           "\t-d / --dump    : show the parsed .class file contents and exit\n",
+           "\t-h         / --help        : show this message\n"
+           "\t-v         / --verbose     : more printing\n"
+           "\t-d         / --dump        : show the parsed .class file contents and exit\n"
+           "\t-s         / --show-stack  : prints the stack info on every step\n"
+           "\t-l <level> / --log <level> : choose logs printed. level = [INFO | WARNING | FATAL]. default: FATAL",
             argv[0]);
 }

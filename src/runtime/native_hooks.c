@@ -1,11 +1,13 @@
 #include "native_hooks.h"
 #include "../log.h"
+#include "../class_parser/hash.h"
 
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 // TODO: change this approach to a hash table or something with O(1) lookup
+// this is a terrible way of dispatching, but it's readable so, stays for now
 
 typedef struct {
     const char* class_name;
@@ -20,6 +22,7 @@ int _read(Thread* t, Heap* h, ClassFileHashTable* ht);
 
 int runNative(const char* class_name, const char* m_name, const char* m_desc, 
              Thread* t, Heap* h, ClassFileHashTable* ht) {
+
     static const NativeHook hooks[] = {
         {"java/lang/VMSystem", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", arraycopy},
         {"VMnatives", "_print", "(Ljava/lang/String;)V", _print},
