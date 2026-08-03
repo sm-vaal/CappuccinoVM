@@ -159,11 +159,39 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
     return handle_index;
 }
 
+// To know where the string is...
+typedef struct {
+    int value_slot;
+    int count_slot;
+    int offset_slot;
+    int cached;
+} StringLayout;
+
+static StringLayout resolve_string_layout(ClassFile* string_class) {
+    StringLayout layout = { -1, -1, -1, 1 };
+    for (int i = 0; i < string_class->fields_count; i++) {
+        if (string_class->fields[i].access_flags & ACC_STATIC) continue;
+
+        const char* name = cpGetUtf8(string_class, string_class->fields[i].name_index);
+
+        if (strcmp(name, "value") == 0)  layout.value_slot  = i;
+        if (strcmp(name, "count") == 0)  layout.count_slot  = i;
+        if (strcmp(name, "offset") == 0) layout.offset_slot = i;
+    }
+    if (layout.value_slot == -1 || layout.count_slot == -1 || layout.offset_slot == -1) {
+        printLog(FATAL, "java/lang/String layout doesn't match expected fields — Classpath version mismatch?");
+        exit(1);
+    }
+    return layout;
+}
+
 uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Thread* t, ClassFileHashTable* ht) {
     ClassFile* string_class = get_class_file_symbolic("java/lang/String", ht);
     if (string_class == NULL) return 0;
 
     // the backing char array
+    static StringLayout cached_layout = {0, 0, 0, 0};
+    if (!cached_layout.cached) cached_layout = resolve_string_layout(string_class);
 
     uint32_t array_handle = allocateArray(h, t, ARR_CHAR, length);
     JavaObject* array_obj = getObject(array_handle, h);
@@ -173,9 +201,11 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
     uint32_t str_handle = allocateObject(string_class, h, t);
     JavaObject* str_obj = getObject(str_handle, h);
 
-    // NOTE: this should vary by platform. works on GNU CLASSPATH
-    const int STRING_VALUE_FIELD_SLOT = 4;
-    str_obj->as.instance.fields[STRING_VALUE_FIELD_SLOT] = array_handle;
+    // I can't ensure it will work if the String implementation uses longs
+    // GNU classpath doesn't so, fine
+    str_obj->as.instance.fields[cached_layout.value_slot]  = array_handle;
+    str_obj->as.instance.fields[cached_layout.count_slot]  = length;
+    str_obj->as.instance.fields[cached_layout.offset_slot] = 0;
 
     return str_handle;
 }

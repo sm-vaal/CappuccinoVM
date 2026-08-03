@@ -242,19 +242,19 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc++;
         return 0;
 
-    // 2a
+    // 2b
     aload_1: 
         push(f, f->local_variables[1]);
         f->pc++;
         return 0;
 
-    // 2a
+    // 2c
     aload_2: 
         push(f, f->local_variables[2]);
         f->pc++;
         return 0;
 
-    // 2a
+    // 2d
     aload_3: 
         push(f, f->local_variables[3]);
         f->pc++;
