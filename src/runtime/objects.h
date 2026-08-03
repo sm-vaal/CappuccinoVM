@@ -5,12 +5,28 @@
 #include "../class_parser/parsing.h"
 #include "structures.h"
 
-typedef struct {
-    ClassFile* clazz;
-    int32_t* fields;
+typedef enum { OBJ_INSTANCE, OBJ_ARRAY } ObjectKind;
 
-    // where it is in the object_index_table, for GC/compaction
-    uint32_t handle_index; 
+typedef enum {
+    ARR_BOOLEAN = 4, ARR_CHAR = 5, ARR_FLOAT = 6, ARR_DOUBLE = 7,
+    ARR_BYTE = 8, ARR_SHORT = 9, ARR_INT = 10, ARR_LONG = 11,
+    ARR_REFERENCE = 12  //tag for object/array-of-object arrays
+} ArrayElementType;
+
+typedef struct JavaObject {
+    ObjectKind kind;
+    uint32_t handle_index;
+    union {
+        struct {
+            ClassFile* clazz;
+            int32_t* fields;        // true objects
+        } instance;
+        struct {
+            ArrayElementType elem_type;
+            int32_t length;
+            void* data;             // raw buffer, width depends on elem_type
+        } array;
+    } as;
 } JavaObject;
 
 
@@ -67,10 +83,33 @@ JavaObject* getObject(uint32_t index, Heap* h);
 // Takes:
 //      -clazz: pointer to the class file of the object
 //      -h: pointer to the heap to put it into
-//      -t: the current thread, for GC
+//      -active_thread: the current thread, for GC
 // Returns:
 //      the index IN THE OBJECT INDEX TABLE of the allocated object
 uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread);
+
+
+// Takes:
+//      -h: pointer to the heap to put it into
+//      -active_thread: the current thread, for GC
+//      -atype: type of array
+// Returns:
+//      the index IN THE OBJECT INDEX TABLE of the allocated object
+uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype);
+
+// Takes:
+//      -utf8_bytes: the bytes of the string
+//      -length: string length
+//      -h: heap to put it into
+//      -t: thread it's created in
+//      -ht: hash table to load String if not loaded, or don't if it is.
+// Returns:
+//      handle to the String object created
+// Does:
+//      TO BE USED IN THE "ldc" OPCODE!!!
+//      Instantiates a String in a raw way, not using "new + <init>"
+uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Thread* t, ClassFileHashTable* ht);
+
 
 
 // Takes:

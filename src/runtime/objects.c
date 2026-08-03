@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include "../log.h"
 
+#include <string.h>
+
 
 Heap* allocateHeap(uint32_t max_objects, uint32_t gc_threshold) {
     Heap* h = malloc(sizeof(Heap));
@@ -85,15 +87,99 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread) {
     h->object_index_table[handle_index] = handle_index;
 
     h->objects[handle_index] = malloc(sizeof(JavaObject));
-    h->objects[handle_index]->fields = class_fields;
+    h->objects[handle_index]->as.instance.fields = class_fields;
     h->objects[handle_index]->handle_index = handle_index;
-    h->objects[handle_index]->clazz = clazz;
+    h->objects[handle_index]->as.instance.clazz = clazz;
 
     h->next_object_index++;
 
     return handle_index;
 }
 
+uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype) {
+    if (h->next_object_index == h->gc_threshold) {
+        garbageCollection(h, active_thread);
+    }
+
+    if (h->next_object_index == h->max_objects) {
+        printLog(FATAL, "Failed to allocate array: out of heap memory (GC issue?)");
+        exit(1);
+    }
+
+    Frame* f = active_thread->current_frame;
+    int32_t count = pop(f);
+    if (count <= 0) {
+        printLog(FATAL, "Tried to allocate a <=0 size array");
+        exit(1);
+    }
+
+    int elem_size_bytes = 0;
+
+    switch (atype) {
+        case ARR_BOOLEAN:
+        case ARR_CHAR:
+        case ARR_BYTE:
+            elem_size_bytes = 1;
+            break;
+        case ARR_SHORT:
+            elem_size_bytes = 2;
+            break;
+        case ARR_FLOAT:
+        case ARR_INT:
+        case ARR_REFERENCE:
+            elem_size_bytes = 4;
+            break;
+        case ARR_LONG:
+        case ARR_DOUBLE:
+            elem_size_bytes = 8;
+            break;
+        default:
+            printLog(FATAL, "Unknown arraytype %d on allocation", atype);
+            exit(1);
+    }
+
+    void* data = calloc(elem_size_bytes, count);
+    if (data == NULL) {
+        printLog(FATAL, "Could not allocate space for array");
+        exit(1);
+    }
+
+    uint32_t handle_index = h->free_list[h->free_list_pop];
+    h->free_list_pop = (h->free_list_pop + 1) % (h->max_objects - 1);
+
+    h->object_index_table[handle_index] = handle_index;
+
+    h->objects[handle_index] = malloc(sizeof(JavaObject));
+
+    h->objects[handle_index]->as.array.elem_type = atype;
+    h->objects[handle_index]->as.array.length = count;
+    h->objects[handle_index]->as.array.data = data;
+
+    h->next_object_index++;
+
+    return handle_index;
+}
+
+uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Thread* t, ClassFileHashTable* ht) {
+    ClassFile* string_class = get_class_file_symbolic("java/lang/String", ht);
+    if (string_class == NULL) return 0;
+
+    uint32_t handle = allocateObject(string_class, h, t);
+    JavaObject* str_obj = getObject(handle, h);
+    uint32_t array_handle = allocateArray(h, t, ARR_CHAR);
+
+    // This is EXPLICITLY made to work with GNU CLASSPATH ONLY, 
+    // anything else working is pure luck
+    
+    // In the object:
+
+    // handle of the char array set fast with pointer magic (or do I fuck endianness?)
+    *(uint32_t*)(&str_obj->as.instance.fields[4]) = array_handle;
+    // length
+    *(uint16_t*)(&str_obj->as.instance.fields[4]) = length;
+
+    return handle;
+}
 
 
 

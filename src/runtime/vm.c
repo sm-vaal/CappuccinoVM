@@ -107,12 +107,12 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         [0xAC] = &&ireturn,
 
-        [0xB1] = &&_return,
+        [0xB1] = &&_return,     [0xB2] = &&getstatic,
                                 [0xB5] = &&putfield,
                                 [0xB7] = &&invokespecial,
         [0xB8] = &&invokestatic,
 
-        [0xBB] = &&new
+        [0xBB] = &&new,         [0xBC] = &&newarray
     };
 
     goto *dispatch_table[op];
@@ -169,7 +169,6 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
     // 12
     ldc: {
-        // ldc only takes a 1-byte index!
         uint8_t index = f->code[f->pc + 1]; 
         
         cp_info* entry = &f->clazz->constant_pool[index];
@@ -182,11 +181,12 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         } 
         else if (entry->tag == CONSTANT_String) {
             const char* str_val = cpGetUtf8(f->clazz, entry->info.string_info.string_index);
-            
-            // TODO: For implement strings porperly later
-            printLog(FATAL, "ldc: String instantiation not yet implemented. Tried to load: \"%s\"", str_val);
-            return -1;
+
+            uint32_t str_handle = createStringObject(str_val, strlen(str_val), h, t, ht);
+
+            push(f, str_handle);
         } 
+        
         else {
             printLog(FATAL, "ldc: Unsupported constant pool tag %d", entry->tag);
             return -1;
@@ -703,6 +703,62 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // b2
+    getstatic: {
+        uint16_t cp_index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+
+        cp_info* field_ref = &f->clazz->constant_pool[cp_index];
+
+        // TODO: proper field resolution exceptions
+        if (field_ref->tag != CONSTANT_Fieldref) {
+            printLog(FATAL, "Tried to GETSTATIC from a non-fieldref cp_info");
+            exit(1);
+        }
+
+        cp_info* class_name_cp = &f->clazz->constant_pool[field_ref->info.ref_info.class_index];
+        cp_info* name_type_cp = &f->clazz->constant_pool[field_ref->info.ref_info.name_and_type_index];
+
+        const char* class_name = cpGetUtf8(f->clazz, class_name_cp->info.class_info.name_index);
+        const char* name = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.name_index);
+        const char* descriptor = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.descriptor_index);
+        
+
+        ClassFile* target_class_file = get_class_file_symbolic(class_name, ht);
+
+        field_info* target_field = NULL;
+        for (int i = 0; i < target_class_file->fields_count; i++) {
+            const char* check_name = cpGetUtf8(target_class_file, target_class_file->fields[i].name_index);
+            const char* check_desc = cpGetUtf8(target_class_file, target_class_file->fields[i].descriptor_index);
+            if (strcmp(name, check_name) == 0 && strcmp(descriptor, check_desc) == 0) {
+                target_field = &target_class_file->fields[i];
+                break;
+            }
+        }
+
+        if (target_field == NULL) {
+            printLog(FATAL, "GETSTATIC: field %s%s not found in class %s", name, descriptor, class_name);
+            return -1;
+        }
+
+        #define ACC_STATIC 0x0008
+        if (!(target_field->access_flags & ACC_STATIC)) {
+            printLog(FATAL, "GETSTATIC: field %s.%s is not static", class_name, name);
+            return -1;
+        }
+
+        ResolvedStaticField rf;
+        if (resolve_static_field(target_class_file, name, descriptor, ht, &rf) != 0) {
+            printLog(FATAL, "GETSTATIC: field %s%s not found in %s or superclasses", name, descriptor, class_name);
+            return -1;
+        }
+
+        int32_t value = rf.owner->static_values[rf.field_slot];
+        push(f, value);
+
+        f->pc += 3;
+        return 0;       
+    }
+
     // b5
     putfield: {
         uint16_t cp_index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
@@ -733,9 +789,9 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         // find the field index offset inside the object's class metadata
         int field_offset = -1;
-        for (int i = 0; i < obj->clazz->fields_count; i++) {
-            const char* check_name = cpGetUtf8(obj->clazz, obj->clazz->fields[i].name_index);
-            const char* check_desc = cpGetUtf8(obj->clazz, obj->clazz->fields[i].descriptor_index);
+        for (int i = 0; i < obj->as.instance.clazz->fields_count; i++) {
+            const char* check_name = cpGetUtf8(obj->as.instance.clazz, obj->as.instance.clazz->fields[i].name_index);
+            const char* check_desc = cpGetUtf8(obj->as.instance.clazz, obj->as.instance.clazz->fields[i].descriptor_index);
 
             if (strcmp(f_name, check_name) == 0 && strcmp(f_desc, check_desc) == 0) {
                 field_offset = i;
@@ -745,11 +801,11 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         if (field_offset == -1) {
             raiseException(t, e, "NoSuchFieldError: Field not found in class", "");
-            return -1;
+            return 1;
         }
 
         // write the value into the allocated heap memory slot!
-        obj->fields[field_offset] = value;
+        obj->as.instance.fields[field_offset] = value;
 
         f->pc += 3;
         return 0;
@@ -823,7 +879,14 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         // update thread state and push frame
         f->pc += 3; 
-        pushFrame(t, new_frame);
+        int callStackStatus = pushFrame(t, new_frame);
+        if (callStackStatus == -1) {
+            raiseException(t, e, "StackOverflowException", "Stack overflowed on call");
+            e->throw_pc = f->pc - 3;
+            freeFrame(new_frame); 
+            return 1;
+        }
+
         
         return 0;
     }
@@ -938,6 +1001,18 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
     
+    // bc
+    newarray: {
+        uint8_t atype = f->code[f->pc + 1];
+
+        uint32_t arr_handle = allocateArray(h, t, atype);
+
+        push(f, arr_handle);        
+
+        f->pc += 2;
+
+        return 0;
+    }
 
     unimplemented:
         printLog(FATAL, "Unimplemented opcode 0x%02X at PC %d", op, f->pc);

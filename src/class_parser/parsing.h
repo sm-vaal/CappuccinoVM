@@ -54,6 +54,8 @@ typedef enum {
     CONSTANT_NameAndType        = 12
 } cp_tag;
 
+#define ACC_STATIC 0x0008
+
 
 // ####################
 // ###  STRUCTURES  ###
@@ -159,6 +161,12 @@ typedef struct ClassFile {
     method_info* methods; // methods_count size
     uint16_t attributes_count;
     attribute_info* attributes; // attributes_count size
+
+    // EACH CLASS HAS STATIC VALUES
+    int32_t* static_values;       // storage
+    int* static_value_offsets;    // fields_count entries; index into static_values
+                                   // for field i, or -1 if field i is not static
+    int static_slot_count;        // total slots allocated in static_values
 } ClassFile;
 
 // ##########################
@@ -186,6 +194,14 @@ typedef struct {
     uint16_t attributes_count;
     attribute_info* attributes; 
 } code_attribute;
+
+// NOT ACTUALLY PART OF THE CLASSFILES!!!
+// used to walk inheritance through static fields
+typedef struct {
+    ClassFile* owner;       // the class that actually declares this field
+    field_info* field;
+    int field_slot;         // index into owner->fields[]
+} ResolvedStaticField;
 
 
 // #################
@@ -269,6 +285,20 @@ void freeCodeAttribute(code_attribute* code_attr);
 // Does:
 //       Prints the code_attribute in a readable form
 void printCodeAttribute(const code_attribute* code_attr);
+
+// Takes:
+//      -start: root (current) node of the class inheritance tree
+//      -name: field name pointer
+//      -desc: description pointer
+//      -ht: class file hash table pointer
+//      -out: where the resolved reference is placed
+// Returns:
+//      0 if successful
+//      -1 if not (any error)
+// Does:
+//      walks the superclasses until the field is found
+int resolve_static_field(ClassFile* start, const char* name, const char* desc,
+                          ClassFileHashTable* ht, ResolvedStaticField* out);
 
 
 // Takes:

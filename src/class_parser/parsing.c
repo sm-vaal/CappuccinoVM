@@ -61,7 +61,12 @@ static void read_attribute_info_mem(uint8_t** ptr, attribute_info* attr) {
     }
 }
 
-// INTERNAL HELPERS
+// Helper for descriptors
+static int descriptor_slot_width(const char* descriptor) {
+    if (descriptor == NULL || descriptor[0] == '\0') return 1;
+    if (descriptor[0] == 'J' || descriptor[0] == 'D') return 2;
+    return 1;
+}
 
 // Reads a single constant_pool entry into "entry"
 // Returns how many constant_pool "slots" this entry occupies
@@ -186,6 +191,7 @@ static const char* tagName(uint8_t tag) {
     }
 }
 
+
 ClassFile* parseClassFile(const char* path) {
     FILE* f = fopen(path, "rb");
     if (f == NULL) {
@@ -276,6 +282,27 @@ ClassFile* parseClassFile(const char* path) {
     // attribute_info attributes[attributes_count];
     cf->attributes = read_attributes(f, cf->attributes_count);
 
+    // Build the static field storage: walk fields, tally only ACC_STATIC ones,
+    // account for long/double taking 2 slots.
+    cf->static_value_offsets = (int*) malloc(cf->fields_count * sizeof(int));
+    int slot_cursor = 0;
+
+    for (int i = 0; i < cf->fields_count; i++) {
+        if (!(cf->fields[i].access_flags & ACC_STATIC)) {
+            cf->static_value_offsets[i] = -1;
+            continue;
+        }
+
+        const char* desc = cpGetUtf8(cf, cf->fields[i].descriptor_index);
+        cf->static_value_offsets[i] = slot_cursor;
+        slot_cursor += descriptor_slot_width(desc);
+    }
+
+    cf->static_slot_count = slot_cursor;
+    cf->static_values = (slot_cursor > 0)
+        ? (int32_t*) calloc(slot_cursor, sizeof(int32_t))  // calloc: default 0 per spec
+        : NULL;
+
     fclose(f);
     return cf;
 }
@@ -310,54 +337,11 @@ int freeClassFile(ClassFile* file) {
 
     free_attributes(file->attributes, file->attributes_count);
 
+    free(file->static_values);
+    free(file->static_value_offsets);
+
     free(file);
     return 0;
-}
-
-// Takes:
-//      - base_path: The root directory to search in (e.g., ".", "./classes")
-//      - class_name: The symbolic name (e.g., "java/lang/Math")
-// Returns:
-//      A newly allocated string containing the full OS path.
-//      (e.g., "./classes/java/lang/Math.class")
-//      YOU MUST FREE THIS STRING AFTER FOPEN!
-char* resolve_symbolic_class_path(const char* base_path, const char* class_name) {
-    if (base_path == NULL || class_name == NULL) return NULL;
-
-    // Calculate exact memory needed:
-    // length of base + 1 for '/' + length of name + 6 for ".class" + 1 for '\0'
-    size_t needed_length = strlen(base_path) + 1 + strlen(class_name) + 6 + 1;
-
-    char* full_path = malloc(needed_length);
-    if (full_path == NULL) {
-        printLog(FATAL, "Failed to allocate memory for class path resolution");
-        exit(1);
-    }
-
-    // Safely format the string!
-    snprintf(full_path, needed_length, "%s/%s.class", base_path, class_name);
-
-    return full_path;
-}
-
-ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable* ht) {
-    ClassFile* cf = hash_table_get(ht, symbolic_name);
-    if (cf != NULL) return cf;
-
-    // if it was null, it was NOT loaded
-    char* path = resolve_symbolic_class_path(".", symbolic_name);
-
-    cf = parseClassFile(path);
-    free(path);
-
-    if (cf == NULL) {
-        printLog(FATAL, "Unable to find class %s at path %s", symbolic_name, path);
-        return NULL;
-    }
-
-    hash_table_set(ht, symbolic_name, cf);
-
-    return cf;
 }
 
 void printClassFile(const ClassFile* file) {
@@ -446,6 +430,62 @@ void printClassFile(const ClassFile* file) {
     }
 }
 
+
+char* resolve_symbolic_class_path(const char* base_path, const char* class_name) {
+    if (base_path == NULL || class_name == NULL) return NULL;
+
+    // calculate exact memory needed
+    // length of base + 1 for '/' + length of name + 6 for ".class" + 1 for '\0'
+    size_t needed_length = strlen(base_path) + 1 + strlen(class_name) + 6 + 1;
+
+    char* full_path = malloc(needed_length);
+    if (full_path == NULL) {
+        printLog(FATAL, "Failed to allocate memory for class path resolution");
+        exit(1);
+    }
+
+    // format the string
+    snprintf(full_path, needed_length, "%s/%s.class", base_path, class_name);
+
+    return full_path;
+}
+
+// TO RESOLVE GNU CLASSPATH STUFF
+typedef struct {
+    size_t count;
+    const char** roots;   // e.g. { "./java", "." }
+} Classpath;
+
+
+ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable* ht) {
+
+    // TODO: add custom classpath selection
+
+    static const char* classpath_roots[] = { "./gnu_classpath", "." };
+    static Classpath cpth = {
+        2,
+        classpath_roots, // gnu_classpath/java/... , etc, then the locals
+    };
+
+    ClassFile* cf = hash_table_get(ht, symbolic_name);
+    if (cf != NULL) return cf;
+
+    for (size_t i = 0; i < cpth.count; i++) {
+        char* path = resolve_symbolic_class_path(cpth.roots[i], symbolic_name);
+        cf = parseClassFile(path);
+        if (cf != NULL) {
+            hash_table_set(ht, symbolic_name, cf);
+            free(path);
+            return cf;
+        }
+        free(path);
+    }
+
+    printLog(FATAL, "Unable to find class %s in any classpath root", symbolic_name);
+    return NULL;
+}
+
+
 const char* cpGetUtf8(const ClassFile *file, uint16_t index) {
     if (file == NULL || file->constant_pool == NULL) return NULL;
     if (index == 0 || index >= file->constant_pool_count) return NULL;
@@ -507,6 +547,35 @@ code_attribute* parseCodeAttribute(const ClassFile* cf, const attribute_info* at
     }
 
     return code_attr;
+}
+
+
+int resolve_static_field(ClassFile* start, const char* name, const char* desc,
+                          ClassFileHashTable* ht, ResolvedStaticField* out) {
+    ClassFile* current = start;
+
+    while (current != NULL) {
+        for (int i = 0; i < current->fields_count; i++) {
+            const char* check_name = cpGetUtf8(current, current->fields[i].name_index);
+            const char* check_desc = cpGetUtf8(current, current->fields[i].descriptor_index);
+            if (strcmp(name, check_name) == 0 && strcmp(desc, check_desc) == 0) {
+                out->owner = current;
+                out->field = &current->fields[i];
+                out->field_slot = i;
+                return 0;
+            }
+        }
+
+        // java/lang/Object has super_class == 0: stop condition
+        if (current->super_class == 0) break;
+
+        cp_info* super_entry = &current->constant_pool[current->super_class];
+        const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
+        current = get_class_file_symbolic(super_name, ht);
+        if (current == NULL) return -1; // super class failed to load
+    }
+
+    return -1; // not found anywhere in the chain
 }
 
 void freeCodeAttribute(code_attribute* code_attr) {
