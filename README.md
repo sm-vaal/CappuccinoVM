@@ -22,8 +22,8 @@ Options:
 - [x] Thread and stack frame structures
 - [x] Constant pool and method resolution
 - [x] Execute basic integer-only programs
-- [ ] Heap objects and arrays
-- [ ] String support
+- [x] Heap objects and arrays
+- [x] String support
 - [ ] Table-based native method interface
 - [ ] Exception handling
 - [ ] Basic mark-and-sweep garbage collector
@@ -35,7 +35,28 @@ Options:
 - [ ] Multithreading
 - [ ] JNI compatibility
 
+## BUILD TUTORIAL
+### CappuccinoVM
+From the cloned repo's directory, run:
+
+```
+mkdir build
+
+cd build
+
+cmake ..
+
+make
+```
+All done! got your binary ready!
+
+### GNU CLASSPATH (default standard library)
+Run `./classpath_build.sh`. It should check for dependencies and ask you to install any missing dependency.
+It will generate the .class files in the `/build/gnu_classpath/` folder.
+
 ## Licensing
 CappuccinoVM is licensed under the MIT License. 
-This project uses GNU Classpath as its standard library provider, located in `gnu_classpath/`, which is licensed under the GPLv2 with Classpath Exception. 
+
+This project uses GNU Classpath as its standard library provider, located in `gnu_classpath/`, which is licensed under the GPLv2 with Classpath Exception.
+
 Linking this standard library with CappuccinoVM does not subject the host VM to the terms of the GPL.
