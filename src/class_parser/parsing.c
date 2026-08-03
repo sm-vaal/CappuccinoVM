@@ -195,7 +195,6 @@ static const char* tagName(uint8_t tag) {
 ClassFile* parseClassFile(const char* path) {
     FILE* f = fopen(path, "rb");
     if (f == NULL) {
-        printLog(FATAL, "Unable to read file \"%s\". Sure it's present?", path);
         return NULL;
     }
 

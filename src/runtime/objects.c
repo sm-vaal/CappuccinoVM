@@ -63,7 +63,7 @@ JavaObject* getObject(uint32_t index, Heap* h) {
 // is allocated using malloc, not a common heap. Still, fine enough. 
 // We limit the number of objects
 
-uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread) {
+uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassFileHashTable* ht) {
 
     if (h->next_object_index == h->gc_threshold) {
         garbageCollection(h, active_thread);
@@ -74,8 +74,8 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread) {
         exit(1);
     }
 
-    // TODO: check superclasses for size. For now this is fineee
-    int32_t* class_fields = calloc(clazz->fields_count, sizeof(int32_t));
+    int total_fields = clazz->fields_count + total_ancestor_instance_fields(clazz, ht);
+    int32_t* class_fields = calloc(total_fields, sizeof(int32_t));
     if (class_fields == NULL) {
         printLog(FATAL, "Failed to allocate object: could not allocate memory for fields");
         exit(1);
@@ -116,11 +116,11 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
 
     switch (atype) {
         case ARR_BOOLEAN:
-        case ARR_CHAR:
         case ARR_BYTE:
             elem_size_bytes = 1;
             break;
         case ARR_SHORT:
+        case ARR_CHAR:
             elem_size_bytes = 2;
             break;
         case ARR_FLOAT:
@@ -136,6 +136,7 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
             printLog(FATAL, "Unknown arraytype %d on allocation", atype);
             exit(1);
     }
+
 
     void* data = calloc(elem_size_bytes, count);
     if (data == NULL) {
@@ -153,21 +154,15 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
     h->objects[handle_index]->as.array.elem_type = atype;
     h->objects[handle_index]->as.array.length = count;
     h->objects[handle_index]->as.array.data = data;
+    h->objects[handle_index]->as.array.elem_size_bytes = elem_size_bytes;
 
     h->next_object_index++;
 
     return handle_index;
 }
 
-// To know where the string is...
-typedef struct {
-    int value_slot;
-    int count_slot;
-    int offset_slot;
-    int cached;
-} StringLayout;
-
-static StringLayout resolve_string_layout(ClassFile* string_class) {
+StringLayout resolve_string_layout(ClassFile* string_class) {
+    // TODO: adapt this to allow Object superclass attributes
     StringLayout layout = { -1, -1, -1, 1 };
     for (int i = 0; i < string_class->fields_count; i++) {
         if (string_class->fields[i].access_flags & ACC_STATIC) continue;
@@ -195,10 +190,21 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
 
     uint32_t array_handle = allocateArray(h, t, ARR_CHAR, length);
     JavaObject* array_obj = getObject(array_handle, h);
+    
+    /*
     memcpy(array_obj->as.array.data, utf8_bytes, length); // or decode, ASCII fast path fine for now
+    */
+
+    // cast the raw void* data to a 16-bit integer pointer
+    uint16_t* java_chars = (uint16_t*) array_obj->as.array.data;
+    
+    // <ero-extend each 8-bit C-char into a 16-bit Java char
+    for (int i = 0; i < length; i++) {
+        java_chars[i] = (uint16_t) utf8_bytes[i];
+    }
 
     //  String instance
-    uint32_t str_handle = allocateObject(string_class, h, t);
+    uint32_t str_handle = allocateObject(string_class, h, t, ht);
     JavaObject* str_obj = getObject(str_handle, h);
 
     // I can't ensure it will work if the String implementation uses longs
@@ -211,6 +217,116 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
 }
 
 
+int resolve_method_ref(Frame* f, uint16_t index, ClassFileHashTable* ht, ResolvedMethod* out) {
+    cp_info* method_ref = &f->clazz->constant_pool[index];
+    cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
+
+    out->name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
+    out->desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
+
+    cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
+    out->class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
+
+    out->class_file = get_class_file_symbolic(out->class_name, ht);
+    if (out->class_file == NULL) return -1;
+
+    out->method = NULL;
+    for (int i = 0; i < out->class_file->methods_count; i++) {
+        const char* check_name = cpGetUtf8(out->class_file, out->class_file->methods[i].name_index);
+        const char* check_desc = cpGetUtf8(out->class_file, out->class_file->methods[i].descriptor_index);
+        if (strcmp(out->name, check_name) == 0 && strcmp(out->desc, check_desc) == 0) {
+            out->method = &out->class_file->methods[i];
+            break;
+        }
+    }
+    if (out->method == NULL) return -1;
+
+    out->code = NULL;
+    for (int i = 0; i < out->method->attributes_count; i++) {
+        out->code = parseCodeAttribute(out->class_file, &out->method->attributes[i]);
+        if (out->code != NULL) break;
+    }
+    if (out->code == NULL) return -1;
+
+    return 0;
+}
+
+
+int resolve_virtual_method(ClassFile* start, const char* name, const char* desc,
+                            ClassFileHashTable* ht, ResolvedMethod* out) {
+    ClassFile* current = start;
+
+    while (current != NULL) {
+        for (int i = 0; i < current->methods_count; i++) {
+            const char* check_name = cpGetUtf8(current, current->methods[i].name_index);
+            const char* check_desc = cpGetUtf8(current, current->methods[i].descriptor_index);
+            if (strcmp(name, check_name) == 0 && strcmp(desc, check_desc) == 0) {
+                out->class_file = current;
+                out->method = &current->methods[i];
+                out->name = name;
+                out->desc = desc;
+
+                // find Code attribute
+                out->code = NULL;
+                for (int j = 0; j < out->method->attributes_count; j++) {
+                    out->code = parseCodeAttribute(current, &out->method->attributes[j]);
+                    if (out->code != NULL) break;
+                }
+                return 0; // may be NULL code if native. caller checks ACC_NATIVE first
+            }
+        }
+
+        if (current->super_class == 0) break;
+        cp_info* super_entry = &current->constant_pool[current->super_class];
+        const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
+        current = get_class_file_symbolic(super_name, ht);
+        if (current == NULL) return -1;
+    }
+
+    return -1;
+}
+
+
+int total_ancestor_instance_fields(ClassFile* clazz, ClassFileHashTable* ht) {
+    if (clazz->super_class == 0) return 0; // this class IS Object, or has no resolvable super
+
+    cp_info* super_entry = &clazz->constant_pool[clazz->super_class];
+    const char* super_name = cpGetUtf8(clazz, super_entry->info.class_info.name_index);
+    ClassFile* super = get_class_file_symbolic(super_name, ht);
+    if (super == NULL) return 0; // shouldn't happen if class loaded successfully
+
+    return super->fields_count + total_ancestor_instance_fields(super, ht);
+}
+
+
+int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
+                            ClassFileHashTable* ht, ResolvedInstanceField* out) {
+    ClassFile* current = start;
+
+    while (current != NULL) {
+        for (int i = 0; i < current->fields_count; i++) {
+            if (current->fields[i].access_flags & ACC_STATIC) continue;
+
+            const char* check_name = cpGetUtf8(current, current->fields[i].name_index);
+            const char* check_desc = cpGetUtf8(current, current->fields[i].descriptor_index);
+
+            if (strcmp(name, check_name) == 0 && strcmp(desc, check_desc) == 0) {
+                out->owner = current;
+                out->absolute_offset = total_ancestor_instance_fields(current, ht)
+                                      + i;
+                return 0;
+            }
+        }
+
+        if (current->super_class == 0) break;
+        cp_info* super_entry = &current->constant_pool[current->super_class];
+        const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
+        current = get_class_file_symbolic(super_name, ht);
+        if (current == NULL) return -1;
+    }
+
+    return -1;
+}
 
 
 // TODO: garbage collection comes WAAAY later. Now it's a pain

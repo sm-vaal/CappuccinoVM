@@ -6,6 +6,7 @@
 typedef struct {
     uint8_t verbose; // 0-3 (no verbose - fully verbose)
     uint8_t dump_only;
+    uint8_t show_stack;
     char* class_file;
 } cli_options;
 

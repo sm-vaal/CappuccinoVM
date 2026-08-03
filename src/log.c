@@ -6,10 +6,13 @@
 
 static FILE *logFile = NULL;
 int logEnabled = 0;
+int logLevel = INFO;
 
 void printLog(errorLevel_t level, const char *format, ...) {
     va_list args;
     va_start(args, format);
+
+    if (level < logLevel) return;
 
     char strBuf[20] = "[LOG ";
 
@@ -61,4 +64,8 @@ void log2File(const char *format, ...) {
     va_end(args);
 
     fflush(logFile); // Ensure logs are written immediately
+}
+
+void setLog(errorLevel_t level) {
+    logLevel = level;
 }

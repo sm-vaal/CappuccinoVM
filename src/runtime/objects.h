@@ -24,10 +24,27 @@ typedef struct JavaObject {
         struct {
             ArrayElementType elem_type;
             int32_t length;
+            int32_t elem_size_bytes;
             void* data;             // raw buffer, width depends on elem_type
         } array;
     } as;
 } JavaObject;
+
+
+typedef struct {
+    ClassFile* class_file;
+    method_info* method;
+    code_attribute* code;
+    const char* name;
+    const char* desc;
+    const char* class_name;
+} ResolvedMethod;
+
+
+typedef struct {
+    ClassFile* owner;
+    int absolute_offset;
+} ResolvedInstanceField;
 
 
 typedef struct {
@@ -58,6 +75,13 @@ typedef struct {
 } Heap;
 
 
+typedef struct {
+    int value_slot;
+    int count_slot;
+    int offset_slot;
+    int cached;
+} StringLayout;
+
 
 // Takes:
 //      -max_objects: maximum # of objects allowed
@@ -84,9 +108,10 @@ JavaObject* getObject(uint32_t index, Heap* h);
 //      -clazz: pointer to the class file of the object
 //      -h: pointer to the heap to put it into
 //      -active_thread: the current thread, for GC
+//      -ht: class file hash table
 // Returns:
 //      the index IN THE OBJECT INDEX TABLE of the allocated object
-uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread);
+uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassFileHashTable* ht);
 
 
 // Takes:
@@ -113,6 +138,58 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
 uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Thread* t, ClassFileHashTable* ht);
 
 
+// Takes:
+//      -f: current frame
+//      -index: method cp_info index
+//      -ht: class file hash table ptr
+//      -out: output for the resolved method
+// Returns:
+//      0 if successful
+//      -1 if not (classfile not found, invalid method, etc)
+int resolve_method_ref(Frame* f, uint16_t index, ClassFileHashTable* ht, ResolvedMethod* out);
+
+
+// Takes:
+//      -start: classfile at the bottom of inheritance tree
+//      -name: virtual method name
+//      -desc: method descriptor
+//      -ht: loaded classfile hash table
+//      -out: output for resolved method
+// Returns:
+//      0 if successful
+//      -1 if not (classfile not found, invalid method, etc)
+// NOTE:
+//      CALLER MUST CHECK ACC_NATIVE BEFORE CALLING
+int resolve_virtual_method(ClassFile* start, const char* name, const char* desc,
+                            ClassFileHashTable* ht, ResolvedMethod* out);
+
+
+// Takes:
+//      -clazz: class to start looking on
+//      -ht: loaded classfiles
+// Returns:
+//      TOTAL number of instance fields
+int total_ancestor_instance_fields(ClassFile* clazz, ClassFileHashTable* ht);
+
+
+// Takes:
+//      -start: classfile at the bottom of inheritance tree
+//      -name: virtual method name
+//      -desc: method descriptor
+//      -ht: loaded classfile hash table
+//      -out: output for resolved instance field
+// Returns:
+//      0 if successful
+//      -1 if not (classfile not found, invalid method, etc)
+int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
+                            ClassFileHashTable* ht, ResolvedInstanceField* out);
+
+
+// Takes:
+//      -string_class: duh
+// Returns:
+//      a StringLayout struct to properly read strings natively
+StringLayout resolve_string_layout(ClassFile* string_class);
 
 // Takes:
 //      -h: heap to perform GC on

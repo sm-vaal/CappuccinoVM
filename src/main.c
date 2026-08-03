@@ -13,6 +13,9 @@
 
 int main(int argc, char** argv) {
 
+    // TODO: read from cli options. for now, fatal only, to prevent crap
+    setLog(INFO);
+
     cli_options opt = parseOptions(argc, argv);
 
     ClassFile* cf = parseClassFile(opt.class_file);
@@ -69,7 +72,7 @@ int main(int argc, char** argv) {
 
     int status = 0;
     while (status == 0) {
-        printThread(main_thread);
+        if (opt.show_stack) printThread(main_thread);
         status = stepThread(main_thread, &main_thread_exception, heap, dict);
     }
 

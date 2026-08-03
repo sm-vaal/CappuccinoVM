@@ -14,5 +14,6 @@ typedef enum {
 void printLog(errorLevel_t level, const char *format, ...);
 void initLogFile();
 void log2File(const char *format, ...);
+void setLog(errorLevel_t level);
 
 #endif 

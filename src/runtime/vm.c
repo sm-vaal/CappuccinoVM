@@ -1,5 +1,6 @@
 #include "vm.h"
 #include "../log.h"
+#include "native_hooks.h"
 
 
 #include <stdint.h>
@@ -9,20 +10,29 @@
 
 // for calling and allat
 // parses strings like "(Ljava/lang/String;II)V" and returns 3
-static int count_arguments(const char* descriptor) {
+int count_arguments(const char* descriptor) {
+    if (descriptor == NULL || descriptor[0] != '(') return 0;
+
     int count = 0;
-    const char* p = descriptor + 1; // Skip the opening '('
+    const char* p = descriptor + 1; // skip '('
+
     while (*p != ')') {
-        while (*p == '[') p++; // Skip array dimension markers
+        // skip array dimensions, e.g. [[I or [Ljava/lang/String;
+        while (*p == '[') p++;
+
         if (*p == 'L') {
-            while (*p != ';') p++; // Skip the whole Class name
+            // reference type: skip until ';'
+            while (*p != ';') p++;
+            p++; // skip the ';' itself
+        } else {
+            // primitive: single char (I, J, F, D, Z, B, C, S)
+            p++;
         }
         count++;
-        p++;
     }
+
     return count;
 }
-
 // oh boy this is gonna be ugly
 int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     // we run the current frame (duh)
@@ -45,6 +55,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     static void* dispatch_table[] = {
         [0 ... 255] = &&unimplemented, 
 
+        [0x01] = &&aconst_null,
         [0x02] = &&iconst_m1, [0x03] = &&iconst_0,
         [0x04] = &&iconst_1,  [0x05] = &&iconst_2,
         [0x06] = &&iconst_3,  [0x07] = &&iconst_4,
@@ -107,15 +118,27 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         [0xAC] = &&ireturn,
 
-        [0xB1] = &&_return,     [0xB2] = &&getstatic,
-        [0xB4] = &&getfield,    [0xB5] = &&putfield,
-                                [0xB7] = &&invokespecial,
+        [0xB0] = &&areturn,
+        [0xB1] = &&_return,       [0xB2] = &&getstatic,
+        [0xB4] = &&getfield,      [0xB5] = &&putfield,
+        [0xB6] = &&invokevirtual, [0xB7] = &&invokespecial,
         [0xB8] = &&invokestatic,
 
-        [0xBB] = &&new,         [0xBC] = &&newarray
+        [0xBB] = &&new,           [0xBC] = &&newarray,
+                                  [0xBE] = &&arraylength,
+
+        [0xC7] = &&ifnonnull
     };
 
     goto *dispatch_table[op];
+
+
+    // 01
+    aconst_null:
+        push(f, 0);
+        f->pc += 1;
+        return 0;
+
 
     // 02
     iconst_m1:
@@ -308,19 +331,19 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     
     // 4c
     astore_1:
-        f->local_variables[0] = pop(f);
+        f->local_variables[1] = pop(f);
         f->pc ++;
         return 0;
 
     // 4d
     astore_2:
-        f->local_variables[0] = pop(f);
+        f->local_variables[2] = pop(f);
         f->pc ++;
         return 0;
 
     // 4e
     astore_3:
-        f->local_variables[0] = pop(f);
+        f->local_variables[3] = pop(f);
         f->pc ++;
         return 0;
 
@@ -692,6 +715,21 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // b0
+    areturn: {
+        uint32_t retval = pop(f);
+
+        Frame* popped = popFrame(t);
+        freeFrame(popped);
+
+        if (t->current_frame == NULL) {
+            return 2;
+        }
+
+        push(t->current_frame, retval);
+        return 0;
+    }
+
     // b1
     _return: {
         Frame* popped = popFrame(t);
@@ -784,23 +822,13 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         // find the field index offset inside the object's class metadata
-        int field_offset = -1;
-        for (int i = 0; i < obj->as.instance.clazz->fields_count; i++) {
-            const char* check_name = cpGetUtf8(obj->as.instance.clazz, obj->as.instance.clazz->fields[i].name_index);
-            const char* check_desc = cpGetUtf8(obj->as.instance.clazz, obj->as.instance.clazz->fields[i].descriptor_index);
-
-            if (strcmp(f_name, check_name) == 0 && strcmp(f_desc, check_desc) == 0) {
-                field_offset = i;
-                break;
-            }
-        }
-
-        if (field_offset == -1) {
+        ResolvedInstanceField rf;
+        if (resolve_instance_field(obj->as.instance.clazz, f_name, f_desc, ht, &rf) != 0) {
             raiseException(t, e, "NoSuchFieldError: Field not found in class", "");
             return 1;
         }
 
-        push(f, obj->as.instance.fields[field_offset]);
+        push(f, obj->as.instance.fields[rf.absolute_offset]);
 
         f->pc += 3;
         return 0;
@@ -835,26 +863,87 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         // find the field index offset inside the object's class metadata
-        int field_offset = -1;
-        for (int i = 0; i < obj->as.instance.clazz->fields_count; i++) {
-            const char* check_name = cpGetUtf8(obj->as.instance.clazz, obj->as.instance.clazz->fields[i].name_index);
-            const char* check_desc = cpGetUtf8(obj->as.instance.clazz, obj->as.instance.clazz->fields[i].descriptor_index);
-
-            if (strcmp(f_name, check_name) == 0 && strcmp(f_desc, check_desc) == 0) {
-                field_offset = i;
-                break;
-            }
-        }
-
-        if (field_offset == -1) {
+        ResolvedInstanceField rf;
+        if (resolve_instance_field(obj->as.instance.clazz, f_name, f_desc, ht, &rf) != 0) {
             raiseException(t, e, "NoSuchFieldError: Field not found in class", "");
             return 1;
         }
 
-        // write the value into the allocated heap memory slot!
-        obj->as.instance.fields[field_offset] = value;
+        // write the value into the allocated heap memory slot
+        obj->as.instance.fields[rf.absolute_offset] = value;
 
         f->pc += 3;
+        return 0;
+    }
+
+    // b6
+    invokevirtual: {
+        uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+
+        cp_info* method_ref = &f->clazz->constant_pool[index];
+        cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
+    
+        const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
+        const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
+
+        int num_args = count_arguments(m_desc);
+        uint32_t obj_handle = (uint32_t)f->operand_stack[f->stack_pointer - 1 - num_args]; // peek, not pop
+
+        if (obj_handle == 0) {
+            raiseException(t, e, "NullPointerException", "invokevirtual on null reference");
+            return 1;
+        }
+
+        JavaObject* obj = getObject(obj_handle, h);
+        ClassFile* runtime_class = obj->as.instance.clazz;
+
+        ResolvedMethod rm;
+        if (resolve_virtual_method(runtime_class, m_name, m_desc, ht, &rm) != 0) {
+            printLog(FATAL, "invokevirtual: %s%s not found on class or superclasses", m_name, m_desc);
+            return -1;
+        }
+
+        method_info* m_inf = rm.method;
+
+
+        if (m_inf->access_flags & ACC_NATIVE) {
+            cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
+            const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
+
+            int native_status = runNative(target_class_name, m_name, m_desc, t, h);
+
+            if (native_status == 0) {
+                f->pc += 3;
+                return 0;
+            } else if (native_status == -1) {
+                printLog(FATAL, "invokevirtual: native method %s %s.%s could not be hooked: not in table", runtime_class, m_name, m_desc);
+            } else {
+                printLog(FATAL, "invokevirtual: native method %s %s.%s returned error code %d", runtime_class, m_name, m_desc, native_status);
+            }
+
+            return -1; 
+        }
+
+        if (rm.code == NULL) {
+            printLog(FATAL, "invokevirtual: %s%s has no Code attribute", m_name, m_desc);
+            return -1;
+        }
+
+        Frame* new_frame = createFrame(rm.class_file, rm.code, rm.method->name_index);
+        for (int i = num_args; i >= 0; i--) {           // >= 0 to include 'this'
+            new_frame->local_variables[i] = pop(f);      // NOW pop, all args + this
+        }
+
+        f->pc += 3;
+
+        int callStackStatus = pushFrame(t, new_frame);
+        if (callStackStatus == -1) {
+            raiseException(t, e, "StackOverflowException", "Stack overflowed on call");
+            e->throw_pc = f->pc - 3;
+            freeFrame(new_frame);
+            return 1;
+        }
+
         return 0;
     }
 
@@ -975,15 +1064,34 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             return -1;
         }
 
+        if (target_method->access_flags & ACC_NATIVE) {
+            int native_status = runNative(target_class_name, m_name, m_desc, t, h);
+
+            if (native_status == 0) {
+                f->pc += 3;
+                return 0;
+            } else if (native_status == -1) {
+                printLog(FATAL, "invokestatic: native method %s %s.%s could not be hooked: not in table", target_class_name, m_name, m_desc);
+            } else {
+                printLog(FATAL, "invokestatic: native method %s %s.%s returned error code %d", target_class_name, m_name, m_desc, native_status);
+            }
+
+            return -1; 
+        }
+
         // find the Code Attribute within the target class attributes
         code_attribute* target_code = NULL;
         for (int i = 0; i < target_method->attributes_count; i++) {
             target_code = parseCodeAttribute(target_class_file, &target_method->attributes[i]);
-            if (target_code != NULL) break;
-            if (i == target_method->attributes_count - 1) {
-                printLog(FATAL, "Malformed .class file: couldn't find code attribute for method");
-                exit(1);
+            if (target_code != NULL) {
+                break; // found
             }
+        }
+
+        // TODO: if the target_code is null, it's native
+        if (target_code == NULL) {
+            printLog(FATAL, "code_attribute in INVOKESTATIC was null for %s%s", m_name, m_desc);
+            exit(1);
         }
 
         // create new frame executing inside the target class context
@@ -1039,7 +1147,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             return -1;
         }
 
-        uint32_t handle = allocateObject(class_to_instantiate, h, t);
+        uint32_t handle = allocateObject(class_to_instantiate, h, t, ht);
 
         push(f, handle);        
 
@@ -1058,6 +1166,30 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         f->pc += 2;
 
+        return 0;
+    }
+
+    // be
+    arraylength: {
+        uint32_t handle = pop(f);
+        JavaObject* arr = getObject(handle, h);
+
+        int32_t len = arr->as.array.length;
+        push(f, len);
+
+        f->pc++;
+        return 0;
+    }
+
+    // c7
+    ifnonnull: {
+        int16_t offset = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+        int32_t val = pop(f);
+        if (val != 0) {
+            f->pc += offset;
+        } else {
+            f->pc += 3;
+        }
         return 0;
     }
 

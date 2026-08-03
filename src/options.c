@@ -6,6 +6,7 @@
 void showUsage(char** argv);
 int verbose_fn(int argc, char** argv, int current_index, cli_options* opt);
 int dump_fn(int argc, char** argv, int current_index, cli_options* opt);
+int show_stack_fn(int argc, char** argv, int current_index, cli_options* opt);
 
 typedef struct {
     const char* sh; // short (-v)
@@ -18,7 +19,8 @@ typedef struct {
 
 const static argtype argtable[] = {
     {"-v", "--verbose", 0, verbose_fn},
-    {"-d", "--dump",    0, dump_fn}
+    {"-d", "--dump",    0, dump_fn},
+    {"-s", "--show-stack", 0, show_stack_fn}
 };
 
 const size_t argtable_size = sizeof(argtable) / sizeof(argtable[0]);
@@ -33,6 +35,7 @@ cli_options parseOptions(int argc, char** argv) {
     cli_options opt = {
         .verbose = 0,
         .dump_only = 0,
+        .show_stack = 0,
         .class_file = NULL
     };
 
@@ -73,6 +76,11 @@ int verbose_fn(int argc, char** argv, int current_index, cli_options* opt) {
 
 int dump_fn(int argc, char** argv, int current_index, cli_options* opt) {
     opt->dump_only = 1;
+    return 0;
+}
+
+int show_stack_fn(int argc, char** argv, int current_index, cli_options* opt) {
+    opt->show_stack = 1;
     return 0;
 }
 

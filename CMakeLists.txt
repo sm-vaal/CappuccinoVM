@@ -14,6 +14,7 @@ add_executable( CappuccinoVM
     src/runtime/vm.c
     src/runtime/structures.c
     src/runtime/objects.c
+    src/runtime/native_hooks.c
 
     src/class_parser/parsing.c
     src/class_parser/hash.c

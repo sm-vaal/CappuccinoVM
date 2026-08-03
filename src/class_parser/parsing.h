@@ -54,8 +54,17 @@ typedef enum {
     CONSTANT_NameAndType        = 12
 } cp_tag;
 
-#define ACC_STATIC 0x0008
-
+// some attribute flags
+#define ACC_PUBLIC     0x0001
+#define ACC_FINAL      0x0010
+#define ACC_SUPER      0x0020
+#define ACC_INTERFACE  0x0200
+#define ACC_STATIC     0x0008
+#define ACC_NATIVE     0x0100
+#define ACC_ABSTRACT   0x0400
+#define ACC_ANNOTATION 0x2000
+#define ACC_ENUM       0x4000
+ 
 
 // ####################
 // ###  STRUCTURES  ###
