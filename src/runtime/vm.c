@@ -135,19 +135,21 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         [0x2A] = &&aload_0,   [0x2B] = &&aload_1,
         [0x2C] = &&aload_2,   [0x2D] = &&aload_3,
+                              [0x2E] = &&iaload,    
 
         [0x32] = &&aaload,
         [0x34] = &&caload,
         [0x36] = &&istore,    
         [0x3A] = &&astore,     [0x3B] = &&istore_0,
-        [0x3C] = &&istore_1,  [0x3D] = &&istore_2,
+        [0x3C] = &&istore_1,   [0x3D] = &&istore_2,
         [0x3E] = &&istore_3,
 
-        [0x43] = &&istore_0, [0x44] = &&istore_1, // floats work like ints
-        [0x45] = &&istore_2, [0x46] = &&istore_3,
+        [0x43] = &&istore_0,   [0x44] = &&istore_1, // floats work like ints
+        [0x45] = &&istore_2,   [0x46] = &&istore_3,
 
-        [0x4B] = &&astore_0,  [0x4C] = &&astore_1,
-        [0x4D] = &&astore_2,  [0x4E] = &&astore_3,
+        [0x4B] = &&astore_0,   [0x4C] = &&astore_1,
+        [0x4D] = &&astore_2,   [0x4E] = &&astore_3,
+                               [0x4F] = &&iastore,
 
         [0x53] = &&aastore,
         [0x57] = &&pop,
@@ -400,6 +402,39 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc++;
         return 0;
 
+    // 2e
+    iaload: {
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to store into non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_INT) {
+            printLog(FATAL, "Tried to aastore into non-int-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on iastore");
+            return 1;
+        }
+        
+        uint32_t* arr_handles = (uint32_t*) array_object->as.array.data;
+
+        push(f, arr_handles[index]);
+
+        f->pc ++;
+        return 0;    
+    }
+
     // 32: 
     aaload: {
         int32_t index = pop(f);
@@ -530,6 +565,40 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->local_variables[3] = pop(f);
         f->pc ++;
         return 0;
+
+    // 4f
+    iastore: {
+        int32_t value = pop(f);
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to store into non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_INT) {
+            printLog(FATAL, "Tried to aastore into non-int-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on iastore");
+            return 1;
+        }
+        
+        uint32_t* arr_handles = (uint32_t*) array_object->as.array.data;
+
+        arr_handles[index] = value;
+
+        f->pc ++;
+        return 0;    
+    }
 
     // 53
     aastore: {

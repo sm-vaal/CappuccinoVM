@@ -90,9 +90,17 @@ int show_stack_fn(int argc, char** argv, int current_index, cli_options* opt) {
 }
 
 int log_fn(int argc, char** argv, int current_index, cli_options* opt) {
+    if (argc <= current_index + 1) {
+        printf("-l / --log: argument required. Use [INFO | WARNING | FATAL]\n");
+        return -1;
+    }
     if (strcmp(argv[current_index + 1], "INFO") == 0) opt->loglevel = INFO;
     else if (strcmp(argv[current_index + 1], "WARNING") == 0) opt->loglevel = WARNING;
     else if (strcmp(argv[current_index + 1], "FATAL") == 0) opt->loglevel = FATAL;
+    else {
+        printf("-l / --log : unrecognized option. Use [INFO | WARNING | FATAL]\n");
+        return -1;
+    }
     return 0;
 }
 
