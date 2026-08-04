@@ -20,6 +20,7 @@ int arraycopy(Thread* t, Heap* h, ClassFileHashTable* ht);
 int _print(Thread* t, Heap* h, ClassFileHashTable* ht);
 int _read(Thread* t, Heap* h, ClassFileHashTable* ht);
 int getPrimitiveClass(Thread* t, Heap* h, ClassFileHashTable* ht);
+int preInit(Thread* t, Heap* h, ClassFileHashTable* ht);
 
 int runNative(const char* class_name, const char* m_name, const char* m_desc, 
              Thread* t, Heap* h, ClassFileHashTable* ht) {
@@ -28,8 +29,8 @@ int runNative(const char* class_name, const char* m_name, const char* m_desc,
         {"java/lang/VMSystem", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", arraycopy},
         {"VMnatives", "_print", "(Ljava/lang/String;)V", _print},
         {"VMnatives", "_read", "(I)Ljava/lang/String;", _read},
-        {"java/lang/VMClassLoader", "getPrimitiveClass", "(C)Ljava/lang/Class;", getPrimitiveClass}
-
+        {"java/lang/VMClassLoader", "getPrimitiveClass", "(C)Ljava/lang/Class;", getPrimitiveClass},
+        {"gnu/classpath/VMSystemProperties", "preInit", "(Ljava/util/Properties;)V", preInit}
     };
 
     int native_status = -1;
@@ -143,5 +144,11 @@ int getPrimitiveClass(Thread* t, Heap* h, ClassFileHashTable* ht) {
     // TODO: allocate a java/lang/Class object
     // for now, returning null works
     push(t->current_frame, 0);
+    return 0;
+}
+
+int preInit(Thread* t, Heap* h, ClassFileHashTable* ht) {
+    // TODO: actually do the preInit
+    printLog(WARNING, "preInit is just a placeholder, did nothing!!!");
     return 0;
 }

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 // MACRO FOR <CLINIT>:
 #define CHECK_AND_INITIALIZE_CLASS(target_class_file)                           \
@@ -115,6 +116,9 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x04] = &&iconst_1,  [0x05] = &&iconst_2,
         [0x06] = &&iconst_3,  [0x07] = &&iconst_4,
         [0x08] = &&iconst_5,
+
+        [0x0B] = &&fconst_0,  [0x0C] = &&fconst_1,
+        [0x0D] = &&fconst_2,
         
         [0x10] = &&bipush,    [0x11] = &&sipush,
 
@@ -126,14 +130,21 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x1A] = &&iload_0,   [0x1B] = &&iload_1,
         [0x1C] = &&iload_2,   [0x1D] = &&iload_3,
 
+        [0x22] = &&iload_0,  [0x23] = &&iload_1, // floats work like ints
+        [0x24] = &&iload_2,  [0x25] = &&iload_3,
+
         [0x2A] = &&aload_0,   [0x2B] = &&aload_1,
         [0x2C] = &&aload_2,   [0x2D] = &&aload_3,
 
+        [0x32] = &&aaload,
         [0x34] = &&caload,
         [0x36] = &&istore,    
         [0x3A] = &&astore,     [0x3B] = &&istore_0,
         [0x3C] = &&istore_1,  [0x3D] = &&istore_2,
         [0x3E] = &&istore_3,
+
+        [0x43] = &&istore_0, [0x44] = &&istore_1, // floats work like ints
+        [0x45] = &&istore_2, [0x46] = &&istore_3,
 
         [0x4B] = &&astore_0,  [0x4C] = &&astore_1,
         [0x4D] = &&astore_2,  [0x4E] = &&astore_3,
@@ -141,6 +152,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x53] = &&aastore,
         [0x57] = &&pop,
         [0x59] = &&dup,
+        [0x5A] = &&dup_x1,
         [0x5F] = &&swap,
 
         [0x60] = &&iadd,
@@ -148,6 +160,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x64] = &&isub, 
 
         [0x68] = &&imul,
+
+        [0x6A] = &&fmul,
 
         [0x6C] = &&idiv,
 
@@ -158,11 +172,13 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
                               [0x7E] = &&iand,
         [0x80] = &&ior,
         [0x82] = &&ixor,
-
         [0x84] = &&iinc,
+        [0x86] = &&i2f,
+        [0x8B] = &&f2i,
 
         [0x91] = &&i2b,       [0x92] = &&i2c,
         [0x93] = &&i2s,
+        [0x95] = &&fcmpl,     [0x96] = &&fcmpg,
 
         [0x99] = &&ifeq,      [0x9A] = &&ifne,
         [0x9B] = &&iflt,      [0x9C] = &&ifge,
@@ -244,6 +260,36 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         push(f, 5);
         f->pc++;
         return 0;
+
+    // 0b
+    fconst_0: {
+        float val = 0.0f;
+        uint32_t bits;
+        memcpy(&bits, &val, sizeof(float)); // because.
+        push(f, bits);
+        f->pc++;
+        return 0;
+    }
+
+    // 0c
+    fconst_1: {
+        float val = 1.0f;
+        uint32_t bits;
+        memcpy(&bits, &val, sizeof(float));
+        push(f, bits);
+        f->pc++;
+        return 0;
+    }
+
+    // 0d
+    fconst_2: {
+        float val = 2.0f;
+        uint32_t bits;
+        memcpy(&bits, &val, sizeof(float));
+        push(f, bits);
+        f->pc++;
+        return 0;
+    }
 
     // 10
     bipush: {
@@ -354,10 +400,49 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc++;
         return 0;
 
+    // 32: 
+    aaload: {
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "AALOAD ON NULL");
+            return 1;
+        }
+
+        JavaObject* arr_object = getObject(arr_handle, h);
+
+        if (arr_object->kind != OBJ_ARRAY || arr_object->as.array.elem_type != ARR_REFERENCE) {
+            printLog(FATAL, "Tried to AALOAD from a non-refarray object - kind: %d - elemtype: %d", 
+                    arr_object->kind, arr_object->as.array.elem_type);
+            exit(1);
+        }
+
+        if (arr_object->as.array.length < index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "Index out of bounds for char array access");
+            printLog(WARNING, "OOB index for exception = %d", index);
+            f->pc++;
+            return 1;
+        }
+
+        uint32_t* arr_objs = (uint32_t*) arr_object->as.array.data;
+
+        uint32_t elem = arr_objs[index];
+
+        push(f, elem);
+        f->pc++;
+        return 0;
+    }
+
     // 34
     caload: {
         int32_t index = pop(f);
         uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "AALOAD ON NULL");
+            return 1;
+        }
 
         JavaObject* arr_object = getObject(arr_handle, h);
 
@@ -493,6 +578,17 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 5a
+    dup_x1: {
+        int32_t top = pop(f);
+        int32_t under = pop(f);
+        push(f, top);
+        push(f, under);
+        push(f, top);
+        f->pc++;
+        return 0;
+    }
+
     // 5f
     swap: {
         uint32_t top = pop(f);
@@ -526,6 +622,25 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         int32_t value2 = pop(f);
         int32_t value1 = pop(f);
         push(f, value1 * value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 6a
+    fmul: {
+        int32_t value2 = pop(f);
+        int32_t value1 = pop(f);
+
+        float val2_f = *((float*)&value2);
+        float val1_f = *((float*)&value1);
+
+
+        float res = val2_f * val1_f;
+
+        if (isnan(val2_f) || isnan(val1_f)) 
+            res = NAN;
+
+        push(f, *((int32_t*)&res));
         f->pc++;
         return 0;
     }
@@ -625,6 +740,25 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 86 
+    i2f: {
+        int32_t integer = pop(f);
+        float flt = (float) integer;
+        push(f, *((int32_t*) &flt));
+        f->pc++;
+        return 0;
+    }
+
+    // 8b
+    f2i: {
+        int32_t float_bytes = pop(f);
+        float flt = (float) float_bytes;
+        int32_t integer = (int32_t) flt;
+        push(f, integer);
+        f->pc++;
+        return 0;
+    }
+
 
     // 91
     i2b: {
@@ -653,6 +787,48 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         int32_t converted = (int32_t) ((int16_t) to_convert);
         push(f, converted);
         f->pc ++;
+        return 0;
+    }
+
+    // 95
+    fcmpl: {
+        uint32_t value2 = pop(f);
+        uint32_t value1 = pop(f);
+
+        if (isnan(*((float*)&value1)) || isnan(*((float*)&value2))) {
+            push(f, -1);
+        }
+
+        if (*((float*)&value1) > *((float*)&value2)) {
+            push(f, 1);
+        } else if (*((float*)&value1) < *((float*)&value2)) {
+            push(f, -1);
+        } else {
+            push(f, 0);
+        }
+
+        f->pc++;
+        return 0;
+    }
+
+    // 96
+    fcmpg: {
+        uint32_t value2 = pop(f);
+        uint32_t value1 = pop(f);
+
+        if (isnan(*((float*)&value1)) || isnan(*((float*)&value2))) {
+            push(f, 1);
+        }
+
+        if (*((float*)&value1) > *((float*)&value2)) {
+            push(f, 1);
+        } else if (*((float*)&value1) < *((float*)&value2)) {
+            push(f, -1);
+        } else {
+            push(f, 0);
+        }
+
+        f->pc++;
         return 0;
     }
 
@@ -1273,11 +1449,12 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
                 return 0;
             } else if (native_status == -1) {
                 printLog(FATAL, "invokestatic: native method %s %s.%s could not be hooked: not in table", target_class_name, m_name, m_desc);
+                raiseException(t, e, "java.lang.UnsatisfiedLinkError", "native method not found");
+                return 1;
             } else {
                 printLog(FATAL, "invokestatic: native method %s %s.%s returned error code %d", target_class_name, m_name, m_desc, native_status);
+                return -1; 
             }
-
-            return -1; 
         }
 
         // find the Code Attribute within the target class attributes
@@ -1418,15 +1595,23 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         const char* target_class = cpGetUtf8(f->clazz, class_cp->info.class_info.name_index);
         
-        if (is_instance_of(object->as.instance.clazz, target_class, ht)) {
-            f->pc += 3;
-            push(f, object_handle);
-            return 0;
+        if (object->kind == OBJ_ARRAY) {
+            // TODO: proper array type checking
+            // for now this is fine
+            push(f, 1);
         } else {
-            raiseException(t, e, "ClassCastException", "checkcast failed");
-            f->pc += 3;
-            return 1;
+            if (is_instance_of(object->as.instance.clazz, target_class, ht)) {
+                f->pc += 3;
+                push(f, object_handle);
+                return 0;
+            } else {
+                raiseException(t, e, "ClassCastException", "checkcast failed");
+                f->pc += 3;
+                return 1;
+            }
         }
+
+        
 
     }
 
@@ -1452,7 +1637,13 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         const char* target_class = cpGetUtf8(f->clazz, class_cp->info.class_info.name_index);
         
-        push(f, is_instance_of(object->as.instance.clazz, target_class, ht));
+        if (object->kind == OBJ_ARRAY) {
+            // TODO: proper array type checking
+            // for now this is fine
+            push(f, 1);
+        } else {
+            push(f, is_instance_of(object->as.instance.clazz, target_class, ht));
+        }
 
         f->pc += 3;
         return 0;

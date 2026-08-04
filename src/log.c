@@ -28,7 +28,7 @@ void printLog(errorLevel_t level, const char *format, ...) {
         }
 
         case FATAL: {
-            strcat(strBuf, "ERROR] ");
+            strcat(strBuf, "FATAL] ");
             break;
         }
 

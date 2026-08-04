@@ -476,6 +476,7 @@ ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable
         if (cf != NULL) {
             hash_table_set(ht, symbolic_name, cf);
             free(path);
+            printLog(INFO, "Class %s was loaded into dictionary", symbolic_name);
             return cf;
         }
         free(path);
