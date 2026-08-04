@@ -8,6 +8,21 @@
 #include <string.h>
 #include <stdio.h>
 
+// MACRO FOR <CLINIT>:
+#define CHECK_AND_INITIALIZE_CLASS(target_class_file)                           \
+    do {                                                                        \
+        if ((target_class_file)->init_state == CLASS_UNINITIALIZED) {           \
+            (target_class_file)->init_state = CLASS_INITIALIZING;               \
+            Frame* clinit_frame = try_prepare_clinit(target_class_file);        \
+            if (clinit_frame != NULL) {                                         \
+                pushFrame(t, clinit_frame);                                     \
+                return 0;                                                       \
+            } else {                                                            \
+                (target_class_file)->init_state = CLASS_INITIALIZED;            \
+            }                                                                   \
+        }                                                                       \
+    } while (0)
+
 // for calling and allat
 // parses strings like "(Ljava/lang/String;II)V" and returns 3
 int count_arguments(const char* descriptor) {
@@ -33,6 +48,46 @@ int count_arguments(const char* descriptor) {
 
     return count;
 }
+
+
+// finds <clinit> in target_class_file and prepares an execution frame if present.
+// returns a new Frame* if <clinit> is found and has bytecode, otherwise NULL.
+Frame* try_prepare_clinit(ClassFile* target_class_file) {
+    method_info* clinit_method = NULL;
+
+    // look for the <clinit> method signature
+    for (int i = 0; i < target_class_file->methods_count; i++) {
+        const char* m_name = cpGetUtf8(target_class_file, target_class_file->methods[i].name_index);
+        const char* m_desc = cpGetUtf8(target_class_file, target_class_file->methods[i].descriptor_index);
+        
+        if (strcmp(m_name, "<clinit>") == 0 && strcmp(m_desc, "()V") == 0) {
+            clinit_method = &target_class_file->methods[i];
+            break;
+        }
+    }
+
+    // it may not have one
+    if (clinit_method == NULL) {
+        return NULL;
+    }
+
+    // parse code attribute block
+    code_attribute* clinit_code = NULL;
+    for (int i = 0; i < clinit_method->attributes_count; i++) {
+        clinit_code = parseCodeAttribute(target_class_file, &clinit_method->attributes[i]);
+        if (clinit_code != NULL) {
+            break;
+        }
+    }
+
+    if (clinit_code == NULL) {
+        return NULL; // abstract/native
+    }
+
+    return createFrame(target_class_file, clinit_code, clinit_method->name_index);
+}
+
+
 // oh boy this is gonna be ugly
 int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     // we run the current frame (duh)
@@ -76,13 +131,14 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         [0x34] = &&caload,
         [0x36] = &&istore,    
-        [0x3A] = &&aload,     [0x3B] = &&istore_0,
+        [0x3A] = &&astore,     [0x3B] = &&istore_0,
         [0x3C] = &&istore_1,  [0x3D] = &&istore_2,
         [0x3E] = &&istore_3,
 
         [0x4B] = &&astore_0,  [0x4C] = &&astore_1,
         [0x4D] = &&astore_2,  [0x4E] = &&astore_3,
 
+        [0x53] = &&aastore,
         [0x57] = &&pop,
         [0x59] = &&dup,
         [0x5F] = &&swap,
@@ -120,14 +176,14 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         [0xAC] = &&ireturn,
 
-        [0xB0] = &&areturn,
-        [0xB1] = &&_return,       [0xB2] = &&getstatic,
+        [0xB0] = &&areturn,       [0xB1] = &&_return,
+        [0xB2] = &&getstatic,     [0xB3] = &&putstatic,
         [0xB4] = &&getfield,      [0xB5] = &&putfield,
         [0xB6] = &&invokevirtual, [0xB7] = &&invokespecial,
         [0xB8] = &&invokestatic,
 
         [0xBB] = &&new,           [0xBC] = &&newarray,
-                                  [0xBE] = &&arraylength,
+        [0xBD] = &&anewarray,     [0xBE] = &&arraylength,
 
         [0xC0] = &&checkcast,     [0xC1] = &&instanceof, 
         [0xC7] = &&ifnonnull
@@ -201,7 +257,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     sipush: {
         int16_t val = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
         push(f, (int32_t) val);
-        f->pc += 2; // opcode + operand
+        f->pc += 3;
         return 0;
     }
 
@@ -390,6 +446,36 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc ++;
         return 0;
 
+    // 53
+    aastore: {
+        uint32_t obj_handle = pop(f);
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* obj = getObject(obj_handle, h);
+        JavaObject* arr = getObject(arr_handle, h);
+
+        if (arr->as.array.elem_type != ARR_REFERENCE) {
+            printLog(FATAL, "Tried to aastore into non-reference-array object");
+            exit(1);
+        }
+        if (arr->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on aastore");
+            return 1;
+        }
+        
+        uint32_t* arr_handles = (uint32_t*) arr->as.array.data;
+
+        arr_handles[index] = obj_handle;
+
+        f->pc ++;
+        return 0;        
+    }
 
     // 57
     pop: {
@@ -807,8 +893,16 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
     // b1
     _return: {
+        // needed to check for <clinit>
+        const char* method_name = cpGetUtf8(f->clazz, f->method_index);
+        ClassFile* current_clazz = f->clazz;
+
         Frame* popped = popFrame(t);
         freeFrame(popped);
+
+        if (strcmp(method_name, "<clinit>") == 0) {
+            current_clazz->init_state = CLASS_INITIALIZED;
+        }
 
         if (t->current_frame == NULL) {
             return 2;
@@ -834,30 +928,10 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         const char* class_name = cpGetUtf8(f->clazz, class_name_cp->info.class_info.name_index);
         const char* name = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.name_index);
         const char* descriptor = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.descriptor_index);
-        
 
         ClassFile* target_class_file = get_class_file_symbolic(class_name, ht);
 
-        field_info* target_field = NULL;
-        for (int i = 0; i < target_class_file->fields_count; i++) {
-            const char* check_name = cpGetUtf8(target_class_file, target_class_file->fields[i].name_index);
-            const char* check_desc = cpGetUtf8(target_class_file, target_class_file->fields[i].descriptor_index);
-            if (strcmp(name, check_name) == 0 && strcmp(descriptor, check_desc) == 0) {
-                target_field = &target_class_file->fields[i];
-                break;
-            }
-        }
-
-        if (target_field == NULL) {
-            printLog(FATAL, "GETSTATIC: field %s%s not found in class %s", name, descriptor, class_name);
-            return -1;
-        }
-
-        #define ACC_STATIC 0x0008
-        if (!(target_field->access_flags & ACC_STATIC)) {
-            printLog(FATAL, "GETSTATIC: field %s.%s is not static", class_name, name);
-            return -1;
-        }
+        CHECK_AND_INITIALIZE_CLASS(target_class_file);
 
         ResolvedStaticField rf;
         if (resolve_static_field(target_class_file, name, descriptor, ht, &rf) != 0) {
@@ -865,11 +939,60 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             return -1;
         }
 
+        #define ACC_STATIC 0x0008
+        if (!(rf.field->access_flags & ACC_STATIC)) {
+            printLog(FATAL, "GETSTATIC: field %s.%s is not static", class_name, name);
+            return -1;
+        }
+
+        
+
         int32_t value = rf.owner->static_values[rf.field_slot];
         push(f, value);
 
         f->pc += 3;
         return 0;       
+    }
+
+    // b3
+    putstatic: {
+        uint16_t cp_index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+
+        cp_info* field_ref = &f->clazz->constant_pool[cp_index];
+
+        // TODO: proper field resolution exceptions
+        if (field_ref->tag != CONSTANT_Fieldref) {
+            printLog(FATAL, "Tried to GETSTATIC from a non-fieldref cp_info");
+            exit(1);
+        }
+
+        cp_info* class_name_cp = &f->clazz->constant_pool[field_ref->info.ref_info.class_index];
+        cp_info* name_type_cp = &f->clazz->constant_pool[field_ref->info.ref_info.name_and_type_index];
+
+        const char* class_name = cpGetUtf8(f->clazz, class_name_cp->info.class_info.name_index);
+        const char* name = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.name_index);
+        const char* descriptor = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.descriptor_index);
+
+        ClassFile* target_class_file = get_class_file_symbolic(class_name, ht);
+
+        CHECK_AND_INITIALIZE_CLASS(target_class_file);
+
+        ResolvedStaticField rf;
+        if (resolve_static_field(target_class_file, name, descriptor, ht, &rf) != 0) {
+            printLog(FATAL, "GETSTATIC: field %s%s not found in %s or superclasses", name, descriptor, class_name);
+            return -1;
+        }
+
+        #define ACC_STATIC 0x0008
+        if (!(rf.field->access_flags & ACC_STATIC)) {
+            printLog(FATAL, "GETSTATIC: field %s.%s is not static", class_name, name);
+            return -1;
+        }
+
+        rf.owner->static_values[rf.field_slot] = pop(f);
+
+        f->pc += 3;
+        return 0;  
     }
 
     // b4
@@ -1113,14 +1236,17 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
         const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
 
-        // Resolve the target class name
+        // resolve the target class name
         cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
         const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
 
         ClassFile* target_class_file = get_class_file_symbolic(target_class_name, ht);
         if (target_class_file == NULL) {
-            return -1; // Loader failed, halt
+            printLog(FATAL, "INVOKESTATIC Target class could not be loaded");
+            return -1; // loader failed, halt
         }
+
+        CHECK_AND_INITIALIZE_CLASS(target_class_file);
 
         // Search the TARGET class for this method
         method_info* target_method = NULL;
@@ -1215,12 +1341,13 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         cp_info* this_class_entry = &f->clazz->constant_pool[f->clazz->this_class];
-        const char* this_class_name = cpGetUtf8(f->clazz, this_class_entry->info.class_info.name_index);
-
         ClassFile* class_to_instantiate = get_class_file_symbolic(target_class_name, ht);
         if (class_to_instantiate == NULL) { // the function called prev printed the error already
+            printLog(FATAL, "Could not find class to instantiate in new");
             return -1;
         }
+
+        CHECK_AND_INITIALIZE_CLASS(class_to_instantiate);
 
         uint32_t handle = allocateObject(class_to_instantiate, h, t, ht);
 
@@ -1240,6 +1367,19 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         push(f, arr_handle);        
 
         f->pc += 2;
+
+        return 0;
+    }
+
+    // bd
+    anewarray: {
+        int16_t index = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
+
+        uint32_t arr_handle = allocateArray(h, t, ARR_REFERENCE, pop(f));
+
+        push(f, arr_handle);        
+
+        f->pc += 3;
 
         return 0;
     }

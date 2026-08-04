@@ -19,6 +19,7 @@ typedef struct {
 int arraycopy(Thread* t, Heap* h, ClassFileHashTable* ht);
 int _print(Thread* t, Heap* h, ClassFileHashTable* ht);
 int _read(Thread* t, Heap* h, ClassFileHashTable* ht);
+int getPrimitiveClass(Thread* t, Heap* h, ClassFileHashTable* ht);
 
 int runNative(const char* class_name, const char* m_name, const char* m_desc, 
              Thread* t, Heap* h, ClassFileHashTable* ht) {
@@ -26,7 +27,8 @@ int runNative(const char* class_name, const char* m_name, const char* m_desc,
     static const NativeHook hooks[] = {
         {"java/lang/VMSystem", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", arraycopy},
         {"VMnatives", "_print", "(Ljava/lang/String;)V", _print},
-        {"VMnatives", "_read", "(I)Ljava/lang/String;", _read}
+        {"VMnatives", "_read", "(I)Ljava/lang/String;", _read},
+        {"java/lang/VMClassLoader", "getPrimitiveClass", "(C)Ljava/lang/Class;", getPrimitiveClass}
 
     };
 
@@ -45,7 +47,6 @@ int runNative(const char* class_name, const char* m_name, const char* m_desc,
 }
 
 int arraycopy(Thread* t, Heap* h, ClassFileHashTable* ht) {
-
     int32_t  length     = pop(t->current_frame);
     int32_t  dst_pos    = pop(t->current_frame);
     uint32_t dst_handle = pop(t->current_frame);
@@ -133,5 +134,14 @@ int _read(Thread* t, Heap* h, ClassFileHashTable* ht) {
 
     free(chars);
 
+    return 0;
+}
+
+int getPrimitiveClass(Thread* t, Heap* h, ClassFileHashTable* ht) {
+    uint32_t type_char = pop(t->current_frame);
+
+    // TODO: allocate a java/lang/Class object
+    // for now, returning null works
+    push(t->current_frame, 0);
     return 0;
 }

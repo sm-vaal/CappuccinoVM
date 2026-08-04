@@ -301,6 +301,7 @@ ClassFile* parseClassFile(const char* path) {
     cf->static_values = (slot_cursor > 0)
         ? (int32_t*) calloc(slot_cursor, sizeof(int32_t))  // calloc: default 0 per spec
         : NULL;
+    cf->init_state = CLASS_UNINITIALIZED;
 
     fclose(f);
     return cf;

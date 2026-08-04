@@ -153,7 +153,14 @@ typedef struct {
     attribute_info* attributes; // attributes_count size
 } method_info;
 
+typedef enum {
+    CLASS_UNINITIALIZED, // <clinit> not done
+    CLASS_INITIALIZING,  // Lock state to avoid recursive <clinit>
+    CLASS_INITIALIZED    // <clinit> done
+} ClassInitState;
+
 typedef struct ClassFile {
+    // PARSED CLASSFILE
     uint32_t magic;
     uint16_t minor_version;
     uint16_t major_version;
@@ -176,6 +183,9 @@ typedef struct ClassFile {
     int* static_value_offsets;    // fields_count entries; index into static_values
                                    // for field i, or -1 if field i is not static
     int static_slot_count;        // total slots allocated in static_values
+
+    // AND CAN BE OR NOT INITIALIZED
+    ClassInitState init_state;
 } ClassFile;
 
 // ##########################
