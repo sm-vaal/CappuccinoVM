@@ -369,6 +369,7 @@ int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHa
 }
 
 
+// GARBAGE COLLECTOR STUFF AHEAD!!!
 
 // Recursively mark an object and everything it (transitively) references.
 //
@@ -405,8 +406,6 @@ static void markObject(uint32_t handle, Heap* h, ClassFileHashTable* ht) {
 }
 
 
-
-// TODO: garbage collection comes WAAAY later. Now it's a pain
 int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
     // NOTE: 
     // the GC can't know if an entry on a frame's operand stack
@@ -425,6 +424,7 @@ int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
     // **************
 
     // mark objects held by all frames
+    printLog(INFO, "= MARKING OBJECTS IN STACK FRAMES =");
     Frame* curr_frame = t->current_frame;
     while (curr_frame != NULL) {
 
@@ -442,6 +442,22 @@ int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
 
         // finally, go to next (previous) frame
         curr_frame = curr_frame->prev;
+    }
+
+    printLog(INFO, "= MARKING OBJECTS IN STATIC CLASSES =");
+    for (int i = 0; i < ht->modulo; i++) {
+        ClassFileHashTableEntry* e = &ht->table[i];
+        if (e == NULL) continue; // no class at this slot
+        if (e->cf == NULL || e->str == NULL) continue; // not allocated?
+        ClassFile* cf = e->cf;
+
+        // mark all static fields
+        for (int j = 0; j < cf->static_slot_count; j++) {
+            int32_t offset = cf->static_value_offsets[j];
+            if (offset < 0) continue; // not static
+            uint32_t handle = cf->static_values[(uint32_t) offset];
+            markObject(handle, h, ht);
+        }
     }
 
     // ***************

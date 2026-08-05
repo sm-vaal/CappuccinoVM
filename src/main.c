@@ -79,14 +79,24 @@ int main(int argc, char** argv) {
     } else if (status == -1) {
         printLog(FATAL, "--- VM HALTED DUE TO FATAL ERROR ---");
     } else if (status == 1) {
-        printLog(INFO, "--- EXCEPTION CAUGHT ---");
+        printLog(WARNING, "--- EXCEPTION CAUGHT ---");
         printException(&main_thread_exception);
     }
 
+    // for now, a bit of a workaround to force a final GC on exit
+    // I create an empty dictionary so that the GC frees EVERYTHING
+    free_hash_table(dict);
+    dict = create_hash_table(8);
+    garbageCollection(heap, main_thread, dict);
+
     freeThread(main_thread);
     freeCodeAttribute(entry_point);
-
     freeClassFile(cf);
+    freeHeap(heap);
+    
+    free_hash_table(dict);
+    free(stack_trace);
+
     cf = NULL;
     return 0;
 }

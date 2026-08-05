@@ -4,6 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// from parsing.c
+int freeClassFile(ClassFile* file);
+
 // FNV
 uint32_t hash_string(const char* str) {
     // magic starting number
@@ -39,11 +42,15 @@ ClassFileHashTable* create_hash_table(uint32_t modulo) {
 void free_hash_table(ClassFileHashTable* cfht) {
     if (cfht == NULL) return;
     if (cfht->table == NULL) goto what;
+    for (int i = 0; i < cfht->modulo; i++) {
+        if (cfht->table[i].cf != NULL) {
+            freeClassFile(cfht->table[i].cf);
+        }
+    }
     free(cfht->table);
-    what: // this should not be jumped to ever? just in case
+    what:
     free(cfht);
 }
-
 
 ClassFile* hash_table_get(ClassFileHashTable* ht, const char* str) {
     uint32_t hash = hash_string(str);

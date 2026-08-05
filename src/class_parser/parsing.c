@@ -563,7 +563,6 @@ int resolve_static_field(ClassFile* start, const char* name, const char* desc,
                 out->owner = current;
                 out->field = &current->fields[i];
                 out->field_slot = current->static_value_offsets[i];
-                // out->field_slot = i;
                 return 0;
             }
         }
