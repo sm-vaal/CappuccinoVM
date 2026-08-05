@@ -7,7 +7,10 @@
 #include <stdlib.h>
 
 // TODO: change this approach to a hash table or something with O(1) lookup
-// this is a terrible way of dispatching, but it's readable so, stays for now
+
+// this is a terrible way of dispatching, but it's readable, so, stays for now
+
+// I could even set a NativeHook* field in the methods to make dispatch even faster
 
 typedef struct {
     const char* class_name;
@@ -26,11 +29,11 @@ int runNative(const char* class_name, const char* m_name, const char* m_desc,
              Thread* t, Heap* h, ClassFileHashTable* ht) {
 
     static const NativeHook hooks[] = {
-        {"java/lang/VMSystem", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", arraycopy},
-        {"VMnatives", "_print", "(Ljava/lang/String;)V", _print},
-        {"VMnatives", "_read", "(I)Ljava/lang/String;", _read},
-        {"java/lang/VMClassLoader", "getPrimitiveClass", "(C)Ljava/lang/Class;", getPrimitiveClass},
-        {"gnu/classpath/VMSystemProperties", "preInit", "(Ljava/util/Properties;)V", preInit}
+        {"java/lang/VMSystem",               "arraycopy",         "(Ljava/lang/Object;ILjava/lang/Object;II)V", arraycopy},
+        {"VMnatives",                        "_print",            "(Ljava/lang/String;)V",                      _print},
+        {"VMnatives",                        "_read",             "(I)Ljava/lang/String;",                      _read},
+        {"java/lang/VMClassLoader",          "getPrimitiveClass", "(C)Ljava/lang/Class;",                       getPrimitiveClass},
+        {"gnu/classpath/VMSystemProperties", "preInit",           "(Ljava/util/Properties;)V",                  preInit}
     };
 
     int native_status = -1;
@@ -114,6 +117,7 @@ int _print(Thread* t, Heap* h, ClassFileHashTable* ht) {
     return 0;
 }
 
+// Same with this
 int _read(Thread* t, Heap* h, ClassFileHashTable* ht) {
     int32_t len = pop(t->current_frame);
 

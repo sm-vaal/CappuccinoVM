@@ -28,6 +28,7 @@ typedef struct JavaObject {
             void* data;             // raw buffer, width depends on elem_type
         } array;
     } as;
+    uint8_t marked; // for garbage collection
 } JavaObject;
 
 
@@ -101,6 +102,7 @@ void freeHeap(Heap* h);
 //      -h: pointer to the heap the object is in
 // Returns: 
 //      pointer to the object
+//      NULL if not found
 JavaObject* getObject(uint32_t index, Heap* h);
 
 
@@ -119,9 +121,10 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassF
 //      -active_thread: the current thread, for GC
 //      -atype: type of array
 //      -count: # of elements
+//      -ht: class file hash table
 // Returns:
 //      the index IN THE OBJECT INDEX TABLE of the allocated object
-uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t count);
+uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t count, ClassFileHashTable* ht);
 
 
 // Takes:
@@ -203,13 +206,14 @@ int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHa
 
 // Takes:
 //      -h: heap to perform GC on
-//      -active_thread: thread with the lifetime info to GC on
+//      -t thread with the lifetime info to GC on
+//      -ht: loaded classes hash table
 // Returns:
 //      0 if done succesfully
 //      -1 if not
 // Does:
 //      compaction, class freeing... basically, anti-allocateObjects
-int garbageCollection(Heap* h, Thread* active_thread);
+int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht);
 
 
 #endif

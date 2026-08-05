@@ -15,7 +15,7 @@ Heap* allocateHeap(uint32_t max_objects, uint32_t gc_threshold) {
     h->free_list_pop = 0;
     h->free_list_push = 0;
 
-    h->free_list = malloc(sizeof(uint32_t) * max_objects - 1);
+    h->free_list = malloc(sizeof(uint32_t) * max_objects);
     if (h->free_list == NULL) goto heap_oom;
     for (int i = 0; i < max_objects - 1; i++) {
         h->free_list[i] = i + 1; // the free slots are 0, 1, 2, ..., max_objects: ALL
@@ -65,8 +65,10 @@ JavaObject* getObject(uint32_t index, Heap* h) {
 
 uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassFileHashTable* ht) {
 
-    if (h->next_object_index == h->gc_threshold) {
-        garbageCollection(h, active_thread);
+    if (h->next_object_index >= h->gc_threshold) {
+        printLog(INFO, "Performing GC on OBJECT alloc - # objects in heap reached threshold %d", h->gc_threshold);
+        garbageCollection(h, active_thread, ht);
+        printLog(INFO, "GC done - %d objects in heap", h->next_object_index - 1);
     }
 
     if (h->next_object_index == h->max_objects) {
@@ -92,15 +94,18 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassF
     h->objects[handle_index]->as.instance.clazz = clazz;
 
     h->objects[handle_index]->kind = OBJ_INSTANCE;
+    h->objects[handle_index]->marked = 0;
 
     h->next_object_index++;
 
     return handle_index;
 }
 
-uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t count) {
-    if (h->next_object_index == h->gc_threshold) {
-        garbageCollection(h, active_thread);
+uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t count, ClassFileHashTable* ht) {
+    if (h->next_object_index >= h->gc_threshold) {
+        printLog(INFO, "Performing GC on ARRAY alloc - # objects in heap reached threshold %d", h->gc_threshold);
+        garbageCollection(h, active_thread, ht);
+        printLog(INFO, "GC done - %d objects in heap", h->next_object_index - 1);
     }
 
     if (h->next_object_index == h->max_objects) {
@@ -159,6 +164,8 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
     h->objects[handle_index]->as.array.elem_size_bytes = elem_size_bytes;
 
     h->objects[handle_index]->kind = OBJ_ARRAY;
+    h->objects[handle_index]->marked = 0;
+    h->objects[handle_index]->handle_index = handle_index;
 
     h->next_object_index++;
 
@@ -192,7 +199,7 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
     static StringLayout cached_layout = {0, 0, 0, 0};
     if (!cached_layout.cached) cached_layout = resolve_string_layout(string_class);
 
-    uint32_t array_handle = allocateArray(h, t, ARR_CHAR, length);
+    uint32_t array_handle = allocateArray(h, t, ARR_CHAR, length, ht);
     JavaObject* array_obj = getObject(array_handle, h);
     
     /*
@@ -361,7 +368,125 @@ int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHa
     return 0;
 }
 
+
+
+// Recursively mark an object and everything it (transitively) references.
+//
+// Fields and array slots are raw int32/uint32 with no per-slot type tag, 
+// so any value is treated as a possible reference.
+//
+// getObject() safely returns NULL for anything that isn't really a handle,
+// so this can never crash on a field that's actually just an int/float/etc.
+//
+// Guarding on obj->marked both breaks reference cycles and avoids re-walking
+// the same subtree multiple times.
+static void markObject(uint32_t handle, Heap* h, ClassFileHashTable* ht) {
+    if (handle == 0) return; // NULL
+ 
+    JavaObject* obj = getObject(handle, h);
+    if (obj == NULL) return; // not a real handle
+ 
+    if (obj->marked) return; // already visited
+    obj->marked = 1;
+    printLog(INFO, "Object with handle %d was marked", handle);
+ 
+    if (obj->kind == OBJ_INSTANCE) {
+        int total_fields = obj->as.instance.clazz->fields_count
+                          + total_ancestor_instance_fields(obj->as.instance.clazz, ht);
+        for (int i = 0; i < total_fields; i++) {
+            markObject((uint32_t) obj->as.instance.fields[i], h, ht);
+        }
+    } else if (obj->kind == OBJ_ARRAY && obj->as.array.elem_type == ARR_REFERENCE) {
+        uint32_t* refs = (uint32_t*) obj->as.array.data;
+        for (int i = 0; i < obj->as.array.length; i++) {
+            markObject(refs[i], h, ht);
+        }
+    }
+}
+
+
+
 // TODO: garbage collection comes WAAAY later. Now it's a pain
-int garbageCollection(Heap* h, Thread* active_thread) {
+int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
+    // NOTE: 
+    // the GC can't know if an entry on a frame's operand stack
+    // is an object handle or just an int in range [1 - h->max_objects].
+    // This is acceptable, as it will just make our GC more conservative
+    // while keeping the stack just being of int32s
+
+    // We need to look at the lifetime roots of the VM, which are:
+    //  - For the running thread, the local variables / stack entries of each frame
+    //  - For each alive reference array object, its references
+    //  - Static fields for every loaded class
+
+
+    // **************
+    // ***  MARK  ***
+    // **************
+
+    // mark objects held by all frames
+    Frame* curr_frame = t->current_frame;
+    while (curr_frame != NULL) {
+
+        // first, stack objects
+        for (int i = 0; i < curr_frame->stack_pointer; i++) {
+            uint32_t handle = curr_frame->operand_stack[i];
+            markObject(handle, h, ht);
+        }
+ 
+        // then, local variable objects
+        for (int i = 0; i < curr_frame->max_locals; i++) {
+            uint32_t handle = curr_frame->local_variables[i];
+            markObject(handle, h, ht);
+        }
+
+        // finally, go to next (previous) frame
+        curr_frame = curr_frame->prev;
+    }
+
+    // ***************
+    // ***  SWEEP  ***
+    // ***************
+
+    int freed_count = 0;
+
+    // handle 0 is reserved for NULL, so we start at 1
+    for (uint32_t i = 1; i < h->max_objects; i++) {
+        JavaObject* obj = h->objects[i];
+        
+        // empty slots
+        if (obj == NULL) continue; 
+
+        if (obj->marked == 1) {
+            // alive: unmark it to reset for the next GC cycle.
+            obj->marked = 0;
+        } else {
+            // time to free:
+            
+            // internal buffers based on object kind
+            if (obj->kind == OBJ_INSTANCE) {
+                free(obj->as.instance.fields);
+            } else if (obj->kind == OBJ_ARRAY) {
+                free(obj->as.array.data);
+            }
+
+            // object struct itself
+            free(obj);
+            
+            // clear the slot in the heap
+            h->objects[i] = NULL;
+            h->object_index_table[i] = 0; 
+            
+            // push the freed handle back onto the free list queue
+            h->free_list[h->free_list_push] = i;
+            h->free_list_push = (h->free_list_push + 1) % (h->max_objects - 1);
+            
+            // decrement total allocated objects counter
+            h->next_object_index--;
+            freed_count++;
+        }
+    }
     
+    printLog(INFO, "GC Sweep complete. Freed %d objects.", freed_count);
+
 }

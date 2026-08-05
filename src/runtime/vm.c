@@ -1224,13 +1224,13 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         ResolvedStaticField rf;
         if (resolve_static_field(target_class_file, name, descriptor, ht, &rf) != 0) {
-            printLog(FATAL, "GETSTATIC: field %s%s not found in %s or superclasses", name, descriptor, class_name);
+            printLog(FATAL, "PUTSTATIC: field %s%s not found in %s or superclasses", name, descriptor, class_name);
             return -1;
         }
 
         #define ACC_STATIC 0x0008
         if (!(rf.field->access_flags & ACC_STATIC)) {
-            printLog(FATAL, "GETSTATIC: field %s.%s is not static", class_name, name);
+            printLog(FATAL, "PUTSTATIC: field %s.%s is not static", class_name, name);
             return -1;
         }
 
@@ -1588,7 +1588,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         cp_info* this_class_entry = &f->clazz->constant_pool[f->clazz->this_class];
         ClassFile* class_to_instantiate = get_class_file_symbolic(target_class_name, ht);
-        if (class_to_instantiate == NULL) { // the function called prev printed the error already
+        if (class_to_instantiate == NULL) {
             printLog(FATAL, "Could not find class to instantiate in new");
             return -1;
         }
@@ -1608,7 +1608,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     newarray: {
         uint8_t atype = f->code[f->pc + 1];
 
-        uint32_t arr_handle = allocateArray(h, t, atype, pop(f));
+        uint32_t arr_handle = allocateArray(h, t, atype, pop(f), ht);
 
         push(f, arr_handle);        
 
@@ -1621,7 +1621,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     anewarray: {
         int16_t index = (int16_t) ((f->code[f->pc + 1] << 8) | f->code[f->pc + 2]);
 
-        uint32_t arr_handle = allocateArray(h, t, ARR_REFERENCE, pop(f));
+        uint32_t arr_handle = allocateArray(h, t, ARR_REFERENCE, pop(f), ht);
 
         push(f, arr_handle);        
 
