@@ -26,6 +26,9 @@ typedef struct Frame {
     // to know which method it is in exceptions
     uint16_t method_index;
     
+    // to track the code_attributes on calls and free them
+    code_attribute* frame_code;  
+
     // link to the previous frame to return from calls
     struct Frame* prev;
 } Frame;

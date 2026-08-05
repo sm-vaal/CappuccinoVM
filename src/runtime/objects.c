@@ -452,7 +452,7 @@ int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
         ClassFile* cf = e->cf;
 
         // mark all static fields
-        for (int j = 0; j < cf->static_slot_count; j++) {
+        for (int j = 0; j < cf->fields_count; j++) {
             int32_t offset = cf->static_value_offsets[j];
             if (offset < 0) continue; // not static
             uint32_t handle = cf->static_values[(uint32_t) offset];

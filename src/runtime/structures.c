@@ -31,19 +31,20 @@ Frame* createFrame(ClassFile* cf, code_attribute* ca, uint16_t method_name_index
     frame->local_variables = calloc(ca->max_locals , sizeof(uint32_t));
     if (frame->local_variables == NULL) {
         printLog(FATAL, "Could not allocate space for local variables");
-        exit(0);
+        exit(1);
     }
     frame->max_locals = ca->max_locals;
  
     frame->operand_stack = malloc(ca->max_stack * sizeof(uint32_t));
     if (frame ->operand_stack == NULL) {
         printLog(FATAL, "Could not allocate space for operand stack");
-        exit(0);
+        exit(1);
     }
     frame->max_stack = ca->max_stack;
  
     frame->stack_pointer = 0;
     frame->clazz = cf;
+    frame->frame_code = ca;
  
     frame->prev = NULL;
  
@@ -55,6 +56,7 @@ int freeFrame(Frame* f) {
     if (f == NULL) return -1;
     if (f->local_variables != NULL) free(f->local_variables);
     if (f->operand_stack != NULL)   free(f->operand_stack);
+    if (f->frame_code != NULL)      freeCodeAttribute(f->frame_code);
     free(f);
     return 0;
 } 

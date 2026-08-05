@@ -90,7 +90,6 @@ int main(int argc, char** argv) {
     garbageCollection(heap, main_thread, dict);
 
     freeThread(main_thread);
-    freeCodeAttribute(entry_point);
     freeClassFile(cf);
     freeHeap(heap);
     

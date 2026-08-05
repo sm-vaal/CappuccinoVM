@@ -1535,7 +1535,6 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             }
         }
 
-        // TODO: if the target_code is null, it's native
         if (target_code == NULL) {
             printLog(FATAL, "code_attribute in INVOKESTATIC was null for %s%s", m_name, m_desc);
             exit(1);
