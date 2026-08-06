@@ -211,7 +211,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0xA4] = &&if_icmple,     [0xA5] = &&if_acmpeq, 
         [0xA6] = &&if_acmpne,     [0xA7] = &&_goto,
         [0xA8] = &&jsr,           [0xA9] = &&ret,
-        // TODO: TABLESWITCH AND LOOKUPSWITCH
+        [0xAA] = &&tableswitch,   [0xAB] = &&lookupswitch,
         [0xAC] = &&ireturn,       [0xAD] = &&lreturn,
         [0xAE] = &&ireturn,       [0xAF] = &&lreturn,
 
@@ -219,13 +219,13 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0xB2] = &&getstatic,     [0xB3] = &&putstatic,
         [0xB4] = &&getfield,      [0xB5] = &&putfield,
         [0xB6] = &&invokevirtual, [0xB7] = &&invokespecial,
-        [0xB8] = &&invokestatic,  // TODO: INVOKEINTERFACE
-        /*TODO: INVOKEDYNAMIC */  [0xBB] = &&new,           
+        [0xB8] = &&invokestatic,  [0xB9] = &&invokeinterface,
+        /*TODO: INVOKEDYNAMIC */  [0xBB] = &&new,      // INVOKEDYNAMIC not used in Java 6 so, compliant    
         [0xBC] = &&newarray,      [0xBD] = &&anewarray,     
-        [0xBE] = &&arraylength,   // TODO: ATHROW
+        [0xBE] = &&arraylength,   [0xBF] = &&athrow,
 
         [0xC0] = &&checkcast,     [0xC1] = &&instanceof, 
-        // MONITORENTER / MONITOREXIT don't matter, we are not concurrent
+        [0xC2] = &&nop,           [0xC3] = &&nop, // MONITORENTER / MONITOREXIT (NOT CONCURRENT SO NOPS)
         [0xC4] = &&wide,          [0xC5] = &&multianewarray,       
         [0xC6] = &&ifnull,        [0xC7] = &&ifnonnull,
         [0xC8] = &&goto_w,        [0xC9] = &&jsr_w
@@ -2559,6 +2559,119 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // aa
+    tableswitch: {
+        // as many as needed to 4-align the default
+        uint8_t pad_bytes = (3 - (f->pc % 4));
+        uint32_t base = f->pc + pad_bytes;
+
+        int32_t _default = (int32_t) (
+            ((uint32_t)f->code[base + 1] << 24) |
+            ((uint32_t)f->code[base + 2] << 16) |
+            ((uint32_t)f->code[base + 3] << 8)  |
+            ((uint32_t)f->code[base + 4]) 
+        );
+
+        int32_t low = (int32_t) (
+            ((uint32_t)f->code[base + 5] << 24) |
+            ((uint32_t)f->code[base + 6] << 16) |
+            ((uint32_t)f->code[base + 7] << 8)  |
+            ((uint32_t)f->code[base + 8]) 
+        );
+
+        int32_t high = (int32_t) (
+            ((uint32_t)f->code[base + 9] << 24)  |
+            ((uint32_t)f->code[base + 10] << 16) |
+            ((uint32_t)f->code[base + 11] << 8)  |
+            ((uint32_t)f->code[base + 12]) 
+        );
+    
+        int32_t index = pop(f);
+
+        if (index < low || index > high) {
+            f->pc += _default;
+            return 0;
+        }
+
+        // JVM spec guarantees low <= high, no underflow
+        uint32_t offset_base = base + 13 + ((index - low) * 4);
+
+        int32_t offset = (int32_t) (
+            ((uint32_t)f->code[offset_base] << 24)     |
+            ((uint32_t)f->code[offset_base + 1] << 16) |
+            ((uint32_t)f->code[offset_base + 2] << 8)  |
+            ((uint32_t)f->code[offset_base + 3]) 
+        );
+
+        f->pc += offset;
+        return 0;
+    }
+
+    // ab
+    lookupswitch: {
+        uint8_t pad_bytes = (3 - (f->pc % 4));
+        uint32_t base = f->pc + pad_bytes;
+
+        int32_t _default = (int32_t) (
+            ((uint32_t)f->code[base + 1] << 24) |
+            ((uint32_t)f->code[base + 2] << 16) |
+            ((uint32_t)f->code[base + 3] << 8)  |
+            ((uint32_t)f->code[base + 4]) 
+        );
+
+        int32_t num_pairs = (int32_t) (
+            ((uint32_t)f->code[base + 5] << 24) |
+            ((uint32_t)f->code[base + 6] << 16) |
+            ((uint32_t)f->code[base + 7] << 8)  |
+            ((uint32_t)f->code[base + 8]) 
+        );
+
+        if (num_pairs < 0) {
+            printLog(FATAL, "LOOKUPSWITCH num_pairs was lower than 0");
+            return -1;
+        }
+
+        int32_t key = pop(f);
+        uint32_t match_base = base + 8;
+
+        // binary search, JVM specs ensures sorted keys
+        int32_t left = 0;
+        int32_t right = num_pairs - 1;
+
+        while (left <= right) {
+            int32_t mid = left + (right - left) / 2;
+            
+            int32_t curr_match = (int32_t) (
+                ((uint32_t)f->code[match_base + 1 + (mid * 8)] << 24) |
+                ((uint32_t)f->code[match_base + 2 + (mid * 8)] << 16) |
+                ((uint32_t)f->code[match_base + 3 + (mid * 8)] << 8)  |
+                ((uint32_t)f->code[match_base + 4 + (mid * 8)]) 
+            );
+
+            if (curr_match == key) {
+                int32_t offset = (int32_t) (
+                    ((uint32_t)f->code[match_base + 5 + (mid * 8)] << 24) |
+                    ((uint32_t)f->code[match_base + 6 + (mid * 8)] << 16) |
+                    ((uint32_t)f->code[match_base + 7 + (mid * 8)] << 8)  |
+                    ((uint32_t)f->code[match_base + 8 + (mid * 8)]) 
+                );
+                
+                f->pc += offset;
+                return 0;
+            }
+
+            if (curr_match < key) {
+                left = mid + 1;  // upper
+            } else {
+                right = mid - 1; // lower
+            }
+        }
+
+        // key not found, jump to default
+        f->pc += _default;
+        return 0;
+    }
+
     // ac
     ireturn: {
         uint32_t retval = pop(f);
@@ -3033,10 +3146,75 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             return 1;
         }
 
-        // TODO:
-        // I do NOT free target_code here because new_frame->code points to it.
-        // I'll need to figure out memory management for code_attributes later
-        // For now, leaks are acceptable
+        return 0;
+    }
+
+    // ba
+    invokeinterface: { // basically invokevirtual with a pc+=5
+        uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+
+        cp_info* method_ref = &f->clazz->constant_pool[index];
+        cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
+    
+        const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
+        const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
+
+        int num_args = count_arguments(m_desc);
+        uint32_t obj_handle = (uint32_t)f->operand_stack[f->stack_pointer - 1 - num_args]; // peek, not pop
+
+        if (obj_handle == 0) {
+            raiseException(t, e, "NullPointerException", "invokeinterface on null reference");
+            return 1;
+        }
+
+        JavaObject* obj = getObject(obj_handle, h);
+        ClassFile* runtime_class = obj->as.instance.clazz;
+
+        ResolvedMethod rm;
+        if (resolve_virtual_method(runtime_class, m_name, m_desc, ht, &rm) != 0) {
+            printLog(FATAL, "invokeinterface: %s%s not found on class or superclasses", m_name, m_desc);
+            return -1;
+        }
+
+        method_info* m_inf = rm.method;
+
+        if (m_inf->access_flags & ACC_NATIVE) {
+            cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
+            const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
+
+            int native_status = runNative(target_class_name, m_name, m_desc, t, h, ht);
+
+            if (native_status == 0) {
+                f->pc += 5;
+                return 0;
+            } else if (native_status == -1) {
+                printLog(FATAL, "invokeinterface: native method %s %s.%s could not be hooked: not in table", runtime_class, m_name, m_desc);
+            } else {
+                printLog(FATAL, "invokeinterface: native method %s %s.%s returned error code %d", runtime_class, m_name, m_desc, native_status);
+            }
+
+            return -1; 
+        }
+
+        if (rm.code == NULL) {
+            printLog(FATAL, "invokeinterface: %s%s has no Code attribute", m_name, m_desc);
+            return -1;
+        }
+
+        Frame* new_frame = createFrame(rm.class_file, rm.code, rm.method->name_index);
+        for (int i = num_args; i >= 0; i--) {           // >= 0 to include 'this'
+            new_frame->local_variables[i] = pop(f);      // NOW pop, all args + this
+        }
+
+        f->pc += 5;
+
+        int callStackStatus = pushFrame(t, new_frame);
+        if (callStackStatus == -1) {
+            raiseException(t, e, "StackOverflowException", "Stack overflowed on call");
+            e->throw_pc = f->pc - 5;
+            freeFrame(new_frame);
+            return 1;
+        }
 
         return 0;
     }
@@ -3111,6 +3289,16 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         f->pc++;
         return 0;
+    }
+
+    // bf
+    athrow: {
+        uint32_t throwable_handle = pop(f);
+
+        // object is null, so NullPointerException
+        if (throwable_handle == 0) {
+
+        }
     }
 
     // c0
