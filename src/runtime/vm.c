@@ -605,8 +605,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -620,8 +619,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index || index < 0) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on iaload");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on iaload");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -638,8 +636,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -653,8 +650,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index || index < 0) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on laload");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on laload");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -672,8 +668,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -687,8 +682,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index || index < 0) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on faload");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on faload");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -704,8 +698,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -719,8 +712,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index || index < 0) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on daload");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on daload");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -738,8 +730,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "AALOAD ON NULL");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "AALOAD ON NULL");
         }
 
         JavaObject* arr_object = getObject(arr_handle, h);
@@ -751,10 +742,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         if (arr_object->as.array.length < index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "Index out of bounds for char array access");
             printLog(WARNING, "OOB index for exception = %d", index);
-            f->pc++;
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "Index out of bounds for char array access");
         }
 
         uint32_t* arr_objs = (uint32_t*) arr_object->as.array.data;
@@ -772,8 +761,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -788,8 +776,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index || index < 0) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on baload");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on baload");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -805,8 +792,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "AALOAD ON NULL");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "AALOAD ON NULL");
         }
 
         JavaObject* arr_object = getObject(arr_handle, h);
@@ -817,10 +803,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         if (arr_object->as.array.length < index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "Index out of bounds for char array access");
             printLog(WARNING, "Index was %d", index);
-            f->pc++;
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "Index out of bounds for char array access");
         }
 
         uint16_t* arr_chars = (uint16_t*) arr_object->as.array.data;
@@ -838,8 +822,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -853,8 +836,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index || index < 0) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on saload");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on saload");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -1024,8 +1006,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -1039,8 +1020,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on iastore");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on iastore");
         }
         
         uint32_t* arr_handles = (uint32_t*) array_object->as.array.data;
@@ -1060,8 +1040,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -1075,8 +1054,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on lastore");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on lastore");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -1095,8 +1073,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -1110,8 +1087,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on fastore");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on fastore");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -1131,8 +1107,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* array_object = getObject(arr_handle, h);
@@ -1146,8 +1121,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on dastore");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on dastore");
         }
         
         uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
@@ -1167,8 +1141,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* obj = getObject(obj_handle, h);
@@ -1179,8 +1152,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (arr->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on aastore");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on aastore");
         }
         
         uint32_t* arr_handles = (uint32_t*) arr->as.array.data;
@@ -1198,8 +1170,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* arr = getObject(arr_handle, h);
@@ -1209,8 +1180,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (arr->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on bastore");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on bastore");
         }
         
         uint8_t* arr_vals = (uint8_t*) arr->as.array.data;
@@ -1228,8 +1198,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* arr = getObject(arr_handle, h);
@@ -1239,8 +1208,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (arr->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on castore");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on castore");
         }
         
         uint16_t* arr_vals = (uint16_t*) arr->as.array.data;
@@ -1258,8 +1226,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t arr_handle = pop(f);
 
         if (arr_handle == 0) {
-            raiseException(t, e, "NullPointerException", "Dereferenced null array");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Dereferenced null array");
         }
 
         JavaObject* arr = getObject(arr_handle, h);
@@ -1269,8 +1236,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (arr->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on sastore");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArrayIndexOutOfBoundsException", "on sastore");
         }
         
         uint16_t* arr_vals = (uint16_t*) arr->as.array.data;
@@ -1615,8 +1581,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         int32_t value2 = pop(f);
         int32_t value1 = pop(f);
         if (value2 == 0) {
-            raiseException(t, e, "ArithmeticException", "/ by zero");
-            return 1; // exceptions return 1
+            return raiseException(t, e, h, ht, "java/lang/ArithmeticException", "/ by zero"); // exceptions return 1
         }
         push(f, value1 / value2);
         f->pc++;
@@ -1630,8 +1595,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         int64_t num2 = ((uint64_t)hi_2 << 32) | lo_2;
 
         if (num2 == 0) {
-            raiseException(t, e, "ArithmeticException", "/ by zero");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArithmeticException", "/ by zero");
         }
 
         uint32_t hi_1 = pop(f);
@@ -1701,8 +1665,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         int32_t value2 = pop(f);
         int32_t value1 = pop(f);
         if (value2 == 0) {
-            raiseException(t, e, "ArithmeticException", "Modulo by zero");
-            return 1; // exceptions return 1
+            return raiseException(t, e, h, ht, "java/lang/ArithmeticException", "Modulo by zero"); // exceptions return 1
         }
         push(f, value1 % value2);
         f->pc++;
@@ -1716,8 +1679,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint64_t num2 = ((uint64_t)hi_2 << 32) | lo_2;
 
         if (num2 == 0) {
-            raiseException(t, e, "ArithmeticException", "Modulo by zero");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/ArithmeticException", "Modulo by zero");
         }
 
         uint32_t hi_1 = pop(f);
@@ -2838,8 +2800,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t obj_handle = (uint32_t)pop(f);
 
         if (obj_handle == 0) {
-            raiseException(t, e, "NullPointerException", "tried to access NULL object");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "tried to access NULL object");
         }
 
         // resolve the object pointer from handle table
@@ -2852,8 +2813,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         // find the field index offset inside the object's class metadata
         ResolvedInstanceField rf;
         if (resolve_instance_field(obj->as.instance.clazz, f_name, f_desc, ht, &rf) != 0) {
-            raiseException(t, e, "NoSuchFieldError: Field not found in class", "");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NoSuchFieldError", "Field not found in class");
         }
 
         push(f, obj->as.instance.fields[rf.absolute_offset]);
@@ -2879,8 +2839,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         // NullPointerException Guard
         // in Java, handle '0' or any invalid index means you are touching a null ref
         if (obj_handle == 0) {
-            raiseException(t, e, "NullPointerException", "tried to access NULL object");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "tried to access NULL object");
         }
 
         // resolve the object pointer from handle table
@@ -2893,8 +2852,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         // find the field index offset inside the object's class metadata
         ResolvedInstanceField rf;
         if (resolve_instance_field(obj->as.instance.clazz, f_name, f_desc, ht, &rf) != 0) {
-            raiseException(t, e, "NoSuchFieldError: Field not found in class", "");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NoSuchFieldError", "Field not found in class");
         }
 
         // write the value into the allocated heap memory slot
@@ -2918,8 +2876,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t obj_handle = (uint32_t)f->operand_stack[f->stack_pointer - 1 - num_args]; // peek, not pop
 
         if (obj_handle == 0) {
-            raiseException(t, e, "NullPointerException", "invokevirtual on null reference");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "invokevirtual on null reference");
         }
 
         JavaObject* obj = getObject(obj_handle, h);
@@ -2966,10 +2923,9 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         int callStackStatus = pushFrame(t, new_frame);
         if (callStackStatus == -1) {
-            raiseException(t, e, "StackOverflowException", "Stack overflowed on call");
-            e->throw_pc = f->pc - 3;
+            f->pc -= 3; // rewind to the call instruction for correct exception-table matching / backtrace
             freeFrame(new_frame);
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/StackOverflowError", "Stack overflowed on call");
         }
 
         return 0;
@@ -3045,10 +3001,9 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc += 3; 
         int callStackStatus = pushFrame(t, new_frame);
         if (callStackStatus == -1) {
-            raiseException(t, e, "StackOverflowException", "Stack overflowed on call");
-            e->throw_pc = f->pc - 3;
+            f->pc -= 3; // rewind to the call instruction for correct exception-table matching / backtrace
             freeFrame(new_frame); 
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/StackOverflowError", "Stack overflowed on call");
         }
 
         
@@ -3103,8 +3058,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
                 return 0;
             } else if (native_status == -1) {
                 printLog(FATAL, "invokestatic: native method %s %s.%s could not be hooked: not in table", target_class_name, m_name, m_desc);
-                raiseException(t, e, "java.lang.UnsatisfiedLinkError", "native method not found");
-                return 1;
+                return raiseException(t, e, h, ht, "java/lang/UnsatisfiedLinkError", "native method not found");
             } else {
                 printLog(FATAL, "invokestatic: native method %s %s.%s returned error code %d", target_class_name, m_name, m_desc, native_status);
                 return -1; 
@@ -3140,10 +3094,9 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         // on push, check stack for overflows
         int callStackStatus = pushFrame(t, new_frame);
         if (callStackStatus == -1) {
-            raiseException(t, e, "StackOverflowException", "Stack overflowed on call");
-            e->throw_pc = f->pc - 3; // pc was already advanced past invokestatic above
+            f->pc -= 3; // rewind to the call instruction for correct exception-table matching / backtrace
             freeFrame(new_frame); // never got pushed, so it was leaking otherwise
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/StackOverflowError", "Stack overflowed on call");
         }
 
         return 0;
@@ -3163,8 +3116,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t obj_handle = (uint32_t)f->operand_stack[f->stack_pointer - 1 - num_args]; // peek, not pop
 
         if (obj_handle == 0) {
-            raiseException(t, e, "NullPointerException", "invokeinterface on null reference");
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "invokeinterface on null reference");
         }
 
         JavaObject* obj = getObject(obj_handle, h);
@@ -3210,10 +3162,9 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         int callStackStatus = pushFrame(t, new_frame);
         if (callStackStatus == -1) {
-            raiseException(t, e, "StackOverflowException", "Stack overflowed on call");
-            e->throw_pc = f->pc - 5;
+            f->pc -= 5; // rewind to the call instruction for correct exception-table matching / backtrace
             freeFrame(new_frame);
-            return 1;
+            return raiseException(t, e, h, ht, "java/lang/StackOverflowError", "Stack overflowed on call");
         }
 
         return 0;
@@ -3295,10 +3246,12 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     athrow: {
         uint32_t throwable_handle = pop(f);
 
-        // object is null, so NullPointerException
+        // per spec: throwing a null reference raises a NullPointerException instead
         if (throwable_handle == 0) {
-
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "Cannot throw null");
         }
+
+        return throwObjectHandle(t, e, h, ht, throwable_handle);
     }
 
     // c0
@@ -3335,9 +3288,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
                 push(f, object_handle);
                 return 0;
             } else {
-                raiseException(t, e, "ClassCastException", "checkcast failed");
-                f->pc += 3;
-                return 1;
+                return raiseException(t, e, h, ht, "java/lang/ClassCastException", "checkcast failed");
             }
         }
 
@@ -3461,8 +3412,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             counts[i] = pop(f);
             
             if (counts[i] < 0) {
-                raiseException(t, e, "NegativeArraySizeException", "Dimension < 0 in multianewarray");
-                return 1;
+                return raiseException(t, e, h, ht, "java/lang/NegativeArraySizeException", "Dimension < 0 in multianewarray");
             }
         }
 
@@ -3531,21 +3481,17 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 }
 
 
-void raiseException(Thread* t, Exception* e, const char* name, const char* message) {
-    strncpy(e->name, name, sizeof(e->name) - 1);
-    e->name[sizeof(e->name) - 1] = '\0';
- 
-    strncpy(e->message, message, sizeof(e->message) - 1);
-    e->message[sizeof(e->message) - 1] = '\0';
- 
+// Snapshot the call stack into e->backtrace/e->throw_pc. Must happen BEFORE
+// any unwinding starts, since throwObjectHandle pops/frees frames as it searches
+static void captureBacktrace(Thread* t, Exception* e) {
     e->throw_pc = t->current_frame->pc;
- 
+
     int depth = 0;
     Frame* f = t->current_frame;
     while (f != NULL && depth < MAX_STACK_FRAMES) {
         cp_info* class_entry = &f->clazz->constant_pool[f->clazz->this_class];
         const char* class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
- 
+
         e->backtrace[depth++] = (StackTraceElement) {
             .class_name  = class_name,
             .method_name = cpGetUtf8(f->clazz, f->method_index),
@@ -3554,6 +3500,162 @@ void raiseException(Thread* t, Exception* e, const char* name, const char* messa
         f = f->prev;
     }
     e->backtrace_depth = depth;
+}
+
+
+// Best-effort extraction of a printable name/message from a live exception object
+
+// NOTE: this GUESSES that a String field literally named "detailMessage" holds
+// the detail message, since this VM doesn't have visibility into the
+// actual Throwable class layout. If your class uses a different field name
+// (e.g. "message"), update the resolve_instance_field() call
+static void describeExceptionObject(JavaObject* obj, ClassFileHashTable* ht, Heap* h, Exception* e) {
+    cp_info* class_entry = &obj->as.instance.clazz->constant_pool[obj->as.instance.clazz->this_class];
+    const char* class_name = cpGetUtf8(obj->as.instance.clazz, class_entry->info.class_info.name_index);
+
+    strncpy(e->name, class_name, sizeof(e->name) - 1);
+    e->name[sizeof(e->name) - 1] = '\0';
+
+    e->message[0] = '\0'; // default: no message available
+
+    ResolvedInstanceField rf;                  // NOTE: CHANGE THIS BELOW!!
+    if (resolve_instance_field(obj->as.instance.clazz, "detailMessage", "Ljava/lang/String;", ht, &rf) != 0) {
+        return; // no such field - fine, just no message text
+    }
+
+    uint32_t msg_handle = (uint32_t) obj->as.instance.fields[rf.absolute_offset];
+    if (msg_handle == 0) return; // message was never set
+
+    JavaObject* msg_obj = getObject(msg_handle, h);
+    if (msg_obj == NULL || msg_obj->kind != OBJ_INSTANCE) return;
+
+    StringLayout layout = resolve_string_layout(msg_obj->as.instance.clazz);
+    uint32_t chars_handle = (uint32_t) msg_obj->as.instance.fields[layout.value_slot];
+    int32_t count  = msg_obj->as.instance.fields[layout.count_slot];
+    int32_t offset = msg_obj->as.instance.fields[layout.offset_slot];
+
+    JavaObject* chars_obj = getObject(chars_handle, h);
+    if (chars_obj == NULL || chars_obj->kind != OBJ_ARRAY) return;
+
+    uint16_t* chars = (uint16_t*) chars_obj->as.array.data;
+    int n = count;
+    if (n > (int)sizeof(e->message) - 1) n = (int)sizeof(e->message) - 1;
+    for (int i = 0; i < n; i++) {
+        e->message[i] = (char) chars[offset + i]; // lossy ASCII-only, fine for diagnostics
+    }
+    e->message[n] = '\0';
+}
+
+
+// call opcodes modify the PC, so this is necessary
+static uint32_t call_site_pc(Frame* f) {
+    if (f->pc >= 3) {
+        uint8_t op = f->code[f->pc - 3];
+        if (op == 0xB6 || op == 0xB7 || op == 0xB8) { // invokevirtual/special/static
+            return f->pc - 3;
+        }
+    }
+    if (f->pc >= 5) {
+        uint8_t op = f->code[f->pc - 5];
+        if (op == 0xB9) { // invokeinterface
+            return f->pc - 5;
+        }
+    }
+    return f->pc; // shouldn't normally happen
+}
+
+
+int throwObjectHandle(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht, uint32_t obj_handle) {
+    captureBacktrace(t, e);
+    e->obj_handle = obj_handle;
+
+    JavaObject* obj = getObject(obj_handle, h);
+    if (obj == NULL || obj->kind != OBJ_INSTANCE) {
+        printLog(FATAL, "throwObjectHandle: handle %u is not a valid Throwable instance", obj_handle);
+        return -1;
+    }
+    ClassFile* obj_class = obj->as.instance.clazz;
+
+    int is_originating_frame = 1;
+    while (t->current_frame != NULL) {
+        Frame* f = t->current_frame;
+        code_attribute* code = f->frame_code;
+        uint32_t match_pc = is_originating_frame ? f->pc : call_site_pc(f);
+
+        for (int i = 0; i < code->exception_table_length; i++) {
+            exception_table_entry* entry = &code->exception_table[i];
+
+            if (match_pc < entry->start_pc || match_pc >= entry->end_pc) continue;
+
+            int matches;
+            if (entry->catch_type == 0) {
+                matches = 1; // catch-all, used for "finally" blocks
+            } else {
+                cp_info* class_cp = &f->clazz->constant_pool[entry->catch_type];
+                const char* catch_class_name = cpGetUtf8(f->clazz, class_cp->info.class_info.name_index);
+                matches = is_instance_of(obj_class, catch_class_name, ht);
+            }
+
+            if (matches) {
+                // JVM spec: on entering a handler, the operand stack is
+                // cleared down to just the exception reference.
+                f->stack_pointer = 0;
+                push(f, obj_handle);
+                f->pc = entry->handler_pc;
+                return 0;
+            }
+        }
+
+        // no handler here: unwind and try the caller
+        Frame* popped = popFrame(t);
+        freeFrame(popped);
+        is_originating_frame = 0;
+    }
+
+    // every frame unwound with no match: uncaught
+    describeExceptionObject(obj, ht, h, e);
+    return 1;
+}
+
+
+int raiseException(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht, const char* name, const char* message) {
+    ClassFile* exc_class = get_class_file_symbolic(name, ht);
+
+    if (exc_class == NULL) {
+        // if the class is not in the classpath, we only print and exit
+        printLog(WARNING, "raiseException: class %s not found on classpath - this exception cannot be caught by user code", name);
+
+        e->obj_handle = 0;
+        strncpy(e->name, name, sizeof(e->name) - 1);
+        e->name[sizeof(e->name) - 1] = '\0';
+        strncpy(e->message, message, sizeof(e->message) - 1);
+        e->message[sizeof(e->message) - 1] = '\0';
+        captureBacktrace(t, e);
+
+        while (t->current_frame != NULL) {
+            Frame* popped = popFrame(t);
+            freeFrame(popped);
+        }
+        return 1;
+    }
+
+    // NOTE: does not run <clinit> for the exception class if it's
+    // uninitialized - exception classes with real static-initializer logic
+    // won't have it run before their first throw.
+
+    // The object isn't reachable from any GC root yet
+    uint32_t obj_handle = allocateObject(exc_class, h, t, ht);
+
+    // Best-effort: see the note on describeExceptionObject()
+    ResolvedInstanceField rf;
+    if (resolve_instance_field(exc_class, "detailMessage", "Ljava/lang/String;", ht, &rf) == 0) {
+        uint32_t msg_handle = createStringObject(message, (uint16_t) strlen(message), h, t, ht);
+        JavaObject* obj = getObject(obj_handle, h);
+        obj->as.instance.fields[rf.absolute_offset] = msg_handle;
+    }
+
+
+    return throwObjectHandle(t, e, h, ht, obj_handle);
 }
 
 
