@@ -24,6 +24,8 @@
         }                                                                       \
     } while (0)
 
+
+
 // for calling and allat
 // parses strings like "(Ljava/lang/String;II)V" and returns 3
 int count_arguments(const char* descriptor) {
@@ -100,58 +102,67 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     }
     
     // if it didn't return at the end of the method
-    // we BURN.IT.DOWN.
+    // we BURN.IT.DOWN. (should not happen)
     if (f->pc >= f->code_length) {
+        printLog(FATAL, "PC overran bytecode length");
         return -1;
     }
 
     uint8_t op = f->code[f->pc];
 
-    // man are computed gotos nice
+    // NOTE: I use the same labels for a few opcodes because I don't
+    // enforce strict typing for variables (everyting is an int32)
+    // so pushing a float or an int is equal. Same with doubles and longs.
     static void* dispatch_table[] = {
         [0 ... 255] = &&unimplemented, 
 
-        [0x00] = &&nop,       [0x01] = &&aconst_null,
-        [0x02] = &&iconst_m1, [0x03] = &&iconst_0,
-        [0x04] = &&iconst_1,  [0x05] = &&iconst_2,
-        [0x06] = &&iconst_3,  [0x07] = &&iconst_4,
-        [0x08] = &&iconst_5,
-
-        [0x0B] = &&fconst_0,  [0x0C] = &&fconst_1,
-        [0x0D] = &&fconst_2,
+        [0x00] = &&nop,         [0x01] = &&aconst_null,
+        [0x02] = &&iconst_m1,   [0x03] = &&iconst_0,
+        [0x04] = &&iconst_1,    [0x05] = &&iconst_2,
+        [0x06] = &&iconst_3,    [0x07] = &&iconst_4,
+        [0x08] = &&iconst_5,    [0x09] = &&lconst_0,
+        [0x0A] = &&lconst_1,    [0x0B] = &&fconst_0,  
+        [0x0C] = &&fconst_1,    [0x0D] = &&fconst_2,
+        [0x0E] = &&dconst_0,    [0x0F] = &&dconst_1,
         
-        [0x10] = &&bipush,    [0x11] = &&sipush,
+        [0x10] = &&bipush,      [0x11] = &&sipush,
+        [0x12] = &&ldc,         [0x13] = &&ldc_w,
+        [0x14] = &&ldc2_w,      [0x15] = &&iload,
+        [0x16] = &&lload,       [0x17] = &&iload, // fload works like iload
+        [0x18] = &&lload,       [0x19] = &&aload, // dload works like lload
+        [0x1A] = &&iload_0,     [0x1B] = &&iload_1,
+        [0x1C] = &&iload_2,     [0x1D] = &&iload_3,
+        [0x1E] = &&lload_0,     [0x1F] = &&iload_1,
 
-        [0x12] = &&ldc,
+        [0x20] = &&lload_2,     [0x21] = &&lload_3,
+        [0x22] = &&iload_0,     [0x23] = &&iload_1, // floats work like ints
+        [0x24] = &&iload_2,     [0x25] = &&iload_3,
+        [0x26] = &&lload_0,     [0x27] = &&lload_1,
+        [0x28] = &&lload_2,     [0x29] = &&lload_3, // doubles work like longs
+        [0x2A] = &&aload_0,     [0x2B] = &&aload_1,
+        [0x2C] = &&aload_2,     [0x2D] = &&aload_3,
+        [0x2E] = &&iaload,      [0x2F] = &&laload,
 
-        [0x15] = &&iload,
-        [0x19] = &&aload,
-        
-        [0x1A] = &&iload_0,   [0x1B] = &&iload_1,
-        [0x1C] = &&iload_2,   [0x1D] = &&iload_3,
+        [0x30] = &&faload,      [0x31] = &&daload,
+        [0x32] = &&aaload,      [0x33] = &&baload,  
+        [0x34] = &&caload,      [0x35] = &&saload,
+        [0x36] = &&istore,      [0x37] = &&lstore,
+        [0x38] = &&istore,      [0x39] = &&lstore, // float=int, double=long
+        [0x3A] = &&astore,      [0x3B] = &&istore_0,
+        [0x3C] = &&istore_1,    [0x3D] = &&istore_2,
+        [0x3E] = &&istore_3,    [0x3F] = &&lstore_0,
 
-        [0x22] = &&iload_0,  [0x23] = &&iload_1, // floats work like ints
-        [0x24] = &&iload_2,  [0x25] = &&iload_3,
+        [0x40] = &&lstore_1,    [0x41] = &&lstore_2,
+        [0x42] = &&lstore_3,    [0x43] = &&istore_0,   
+        [0x44] = &&istore_1,    [0x45] = &&istore_2, // floats work like ints
+        [0x46] = &&istore_3,    [0x47] = &&lstore_0,
+        [0x48] = &&lstore_1,    [0x49] = &&lstore_2,
+        [0x4A] = &&lstore_3,    [0x4B] = &&astore_0,   
+        [0x4C] = &&astore_1,    [0x4D] = &&astore_2,   
+        [0x4E] = &&astore_3,    [0x4F] = &&iastore,
 
-        [0x2A] = &&aload_0,   [0x2B] = &&aload_1,
-        [0x2C] = &&aload_2,   [0x2D] = &&aload_3,
-                              [0x2E] = &&iaload,    
-
-        [0x32] = &&aaload,
-        [0x34] = &&caload,
-        [0x36] = &&istore,    
-        [0x3A] = &&astore,     [0x3B] = &&istore_0,
-        [0x3C] = &&istore_1,   [0x3D] = &&istore_2,
-        [0x3E] = &&istore_3,
-
-        [0x43] = &&istore_0,   [0x44] = &&istore_1, // floats work like ints
-        [0x45] = &&istore_2,   [0x46] = &&istore_3,
-
-        [0x4B] = &&astore_0,   [0x4C] = &&astore_1,
-        [0x4D] = &&astore_2,   [0x4E] = &&astore_3,
-                               [0x4F] = &&iastore,
-
-        [0x53] = &&aastore,
+        [0x50] = &&lastore,     [0x51] = &&fastore,
+        [0x52] = &&dastore,     [0x53] = &&aastore,
         [0x57] = &&pop,
         [0x59] = &&dup,
         [0x5A] = &&dup_x1,
@@ -185,12 +196,12 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x99] = &&ifeq,      [0x9A] = &&ifne,
         [0x9B] = &&iflt,      [0x9C] = &&ifge,
         [0x9D] = &&ifgt,      [0x9E] = &&ifle,
-        [0x9F] = &&if_icmpeq, [0xA0] = &&if_icmpne,
-        [0xA1] = &&if_icmplt, [0xA2] = &&if_icmpge,
-        [0xA3] = &&if_icmpgt, [0xA4] = &&if_icmple,
-        [0xA5] = &&if_acmpeq, [0xA6] = &&if_acmpne,
+        [0x9F] = &&if_icmpeq, 
         
-        [0xA7] = &&_goto,
+        [0xA0] = &&if_icmpne, [0xA1] = &&if_icmplt, 
+        [0xA2] = &&if_icmpge, [0xA3] = &&if_icmpgt, 
+        [0xA4] = &&if_icmple, [0xA5] = &&if_acmpeq, 
+        [0xA6] = &&if_acmpne, [0xA7] = &&_goto,
 
         [0xAC] = &&ireturn,
 
@@ -263,6 +274,25 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc++;
         return 0;
 
+    // 09
+    lconst_1: {
+        int64_t val = 1L;
+        // NOTE: I ALWAYS PUSH LOW, THEN HIGH, SO POP IS IN REVERSE!!!
+        push(f, val & 0xFFFFFFFF);
+        push(f, val >> 32 & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+    // 0a
+    lconst_0: {
+        int64_t val = 0L;
+        push(f, val & 0xFFFFFFFF);
+        push(f, val >> 32 & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
     // 0b
     fconst_0: {
         float val = 0.0f;
@@ -289,6 +319,32 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t bits;
         memcpy(&bits, &val, sizeof(float));
         push(f, bits);
+        f->pc++;
+        return 0;
+    }
+
+    // 0e
+    dconst_0: {
+        double val = 0;
+        uint64_t bits;
+        memcpy(&bits, &val, sizeof(bits));
+
+        push(f, (uint32_t)(bits & 0xFFFFFFFFULL));
+        push(f, (uint32_t)(bits >> 32));
+        f->pc++;
+        return 0;
+    }    
+
+    // 0f
+    dconst_1: {
+        double val = 1.0;
+        // NOTE: this is done due to C's strict aliasing rules
+        // at -O2 or -O3 using pointer cast may break (it's UB)
+        uint64_t bits;
+        memcpy(&bits, &val, sizeof(bits));
+
+        push(f, (uint32_t)(bits & 0xFFFFFFFFULL));
+        push(f, (uint32_t)(bits >> 32));
         f->pc++;
         return 0;
     }
@@ -338,10 +394,78 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 13
+    ldc_w: {
+        uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+        
+        cp_info* entry = &f->clazz->constant_pool[index];
+
+        if (entry->tag == CONSTANT_Integer) {
+            push(f, entry->info.integer_info.bytes);
+        } 
+        else if (entry->tag == CONSTANT_Float) {
+            push(f, entry->info.float_info.bytes);
+        } 
+        else if (entry->tag == CONSTANT_String) {
+            const char* str_val = cpGetUtf8(f->clazz, entry->info.string_info.string_index);
+
+            uint32_t str_handle = createStringObject(str_val, strlen(str_val), h, t, ht);
+
+            push(f, str_handle);
+        } 
+
+        else {
+            printLog(FATAL, "ldc_w: Unsupported constant pool tag %d", entry->tag);
+            return -1;
+        }
+
+        f->pc += 3;
+        return 0;
+    }
+
+    // 14
+    ldc2_w: {
+        uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
+        
+        cp_info* entry = &f->clazz->constant_pool[index];
+
+        if (entry->tag == CONSTANT_Double) {
+            push(f, entry->info.double_info.low_bytes);
+            push(f, entry->info.double_info.high_bytes);
+        } 
+        else if (entry->tag == CONSTANT_Long) {
+            push(f, entry->info.long_info.low_bytes);
+            push(f, entry->info.long_info.high_bytes);
+        }
+        else {
+            printLog(FATAL, "ldc2_w: Unsupported constant pool tag %d", entry->tag);
+            return -1;
+        }
+
+        f->pc += 3;
+        return 0;
+    }
+
     // 15
     iload: {
         uint8_t index = f->code[f->pc + 1];
         push(f, f->local_variables[index]);
+        f->pc += 2;
+        return 0;
+    }
+
+    // 16
+    lload: {
+        // THANKFULLY the java compiler stores longs/doubles as 2 ints in locals
+        uint8_t index = f->code[f->pc + 1];
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LLOAD: Tried to access u4 local as u8");
+            return -1;
+        }
+        uint32_t high_bytes = f->local_variables[index];
+        uint32_t low_bytes = f->local_variables[index + 1];
+        push(f, low_bytes);
+        push(f, high_bytes);
         f->pc += 2;
         return 0;
     }
@@ -377,6 +501,66 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         push(f, f->local_variables[3]);
         f->pc++;
         return 0;
+
+    // 1e
+    lload_0: {
+        uint8_t index = 0;
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LLOAD_0: Tried to access LAST u4 local as u8");
+            return -1;
+        }
+        uint32_t high_bytes = f->local_variables[index];
+        uint32_t low_bytes = f->local_variables[index + 1];
+        push(f, low_bytes);
+        push(f, high_bytes);
+        f->pc ++;
+        return 0;
+    }
+
+    // 1f
+    lload_1: {
+        uint8_t index = 1;
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LLOAD_1: Tried to access LAST u4 local as u8");
+            return -1;
+        }
+        uint32_t high_bytes = f->local_variables[index];
+        uint32_t low_bytes = f->local_variables[index + 1];
+        push(f, low_bytes);
+        push(f, high_bytes);
+        f->pc ++;
+        return 0;
+    }
+
+    // 20
+    lload_2: {
+        uint8_t index = 2;
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LLOAD_2: Tried to access LAST u4 local as u8");
+            return -1;
+        }
+        uint32_t high_bytes = f->local_variables[index];
+        uint32_t low_bytes = f->local_variables[index + 1];
+        push(f, low_bytes);
+        push(f, high_bytes);
+        f->pc ++;
+        return 0;
+    }
+
+    // 21
+    lload_3: {
+        uint8_t index = 3;
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LLOAD_3: Tried to access LAST u4 local as u8");
+            return -1;
+        }
+        uint32_t high_bytes = f->local_variables[index];
+        uint32_t low_bytes = f->local_variables[index + 1];
+        push(f, low_bytes);
+        push(f, high_bytes);
+        f->pc ++;
+        return 0;
+    }
 
     // 2a
     aload_0: 
@@ -415,27 +599,127 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         JavaObject* array_object = getObject(arr_handle, h);
 
         if (array_object->kind != OBJ_ARRAY) {
-            printLog(FATAL, "Tried to store into non-array object");
+            printLog(FATAL, "Tried to load from non-array object");
             exit(1);
         }
         if (array_object->as.array.elem_type != ARR_INT) {
-            printLog(FATAL, "Tried to aastore into non-int-array");
+            printLog(FATAL, "Tried to iaload from non-int-array");
             exit(1);
         }
-        if (array_object->as.array.length <= index) {
-            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on iastore");
+        if (array_object->as.array.length <= index || index < 0) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on iaload");
             return 1;
         }
         
-        uint32_t* arr_handles = (uint32_t*) array_object->as.array.data;
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
 
-        push(f, arr_handles[index]);
+        push(f, arr_vals[index]);
 
         f->pc ++;
         return 0;    
     }
 
-    // 32: 
+    // 2f
+    laload: {
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to load from non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_LONG) {
+            printLog(FATAL, "Tried to laload from non-long-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index || index < 0) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on laload");
+            return 1;
+        }
+        
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
+
+        push(f, arr_vals[index * 2]);
+        push(f, arr_vals[(index * 2) + 1]);
+
+        f->pc ++;
+        return 0;    
+    }
+
+    // 30
+    faload: {
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to load from non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_FLOAT) {
+            printLog(FATAL, "Tried to faload from non-float-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index || index < 0) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on faload");
+            return 1;
+        }
+        
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
+
+        push(f, arr_vals[index]);
+        f->pc ++;
+        return 0;    
+    }
+
+    // 31
+    daload: {
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to load from non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_DOUBLE) {
+            printLog(FATAL, "Tried to daload from non-double-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index || index < 0) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on daload");
+            return 1;
+        }
+        
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
+
+        push(f, arr_vals[index * 2]);
+        push(f, arr_vals[(index * 2) + 1]);
+
+        f->pc ++;
+        return 0;    
+    }
+
+    // 32
     aaload: {
         int32_t index = pop(f);
         uint32_t arr_handle = pop(f);
@@ -467,6 +751,39 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         push(f, elem);
         f->pc++;
         return 0;
+    }
+
+    // 33
+    baload:{
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to load from non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_CHAR && 
+            array_object->as.array.elem_type != ARR_BOOLEAN) {
+            printLog(FATAL, "Tried to baload from non-boolean/char-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index || index < 0) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on baload");
+            return 1;
+        }
+        
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
+
+        push(f, arr_vals[index]);
+        f->pc ++;
+        return 0;    
     }
 
     // 34
@@ -502,8 +819,65 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 35
+    saload: {
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to load from non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_SHORT) {
+            printLog(FATAL, "Tried to iaload from non-short-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index || index < 0) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on saload");
+            return 1;
+        }
+        
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
+
+        push(f, arr_vals[index]);
+
+        f->pc ++;
+        return 0;    
+    }
+
     // 36
     istore: {
+        uint8_t index = f->code[f->pc + 1];
+        f->local_variables[index] = pop(f);
+        f->pc += 2;
+        return 0;
+    }
+
+    // 37
+    lstore: {
+        uint8_t index = f->code[f->pc + 1];
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LSTORE: Tried to store u8 local as u4");
+            return -1;
+        }
+        uint32_t high_bytes = pop(f);
+        uint32_t low_bytes  = pop(f);
+        f->local_variables[index] = high_bytes;
+        f->local_variables[index + 1] = low_bytes;
+
+        f->pc += 2;
+        return 0;
+    }
+
+    // 38
+    fstore: {
         uint8_t index = f->code[f->pc + 1];
         f->local_variables[index] = pop(f);
         f->pc += 2;
@@ -541,6 +915,70 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->local_variables[3] = pop(f);
         f->pc ++;
         return 0;
+
+    // 3f
+    lstore_0: {
+        uint8_t index = 0;
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LSTORE_0: Tried to store u8 local as u4");
+            return -1;
+        }
+        uint32_t high_bytes =  pop(f);
+        uint32_t low_bytes = pop(f);
+        f->local_variables[index] = high_bytes;
+        f->local_variables[index + 1] = low_bytes;
+
+        f->pc ++;
+        return 0;
+    }
+
+    // 40
+    lstore_1: {
+        uint8_t index = 1;
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LSTORE_1: Tried to store u8 local as u4");
+            return -1;
+        }
+        uint32_t high_bytes =  pop(f);
+        uint32_t low_bytes = pop(f);
+        f->local_variables[index] = high_bytes;
+        f->local_variables[index + 1] = low_bytes;
+
+        f->pc ++;
+        return 0;
+    }
+
+    // 41
+    lstore_2: {
+        uint8_t index = 2;
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LSTORE_2: Tried to store u8 local as u4");
+            return -1;
+        }
+        uint32_t high_bytes =  pop(f);
+        uint32_t low_bytes = pop(f);
+        f->local_variables[index] = high_bytes;
+        f->local_variables[index + 1] = low_bytes;
+
+        f->pc ++;
+        return 0;
+    }
+
+    // 42
+    lstore_3: {
+        uint8_t index = 3;
+        if (index + 1 == f->max_locals) {
+            printLog(FATAL, "LSTORE_3: Tried to store u8 local as u4");
+            return -1;
+        }
+        uint32_t high_bytes =  pop(f);
+        uint32_t low_bytes = pop(f);
+        f->local_variables[index] = high_bytes;
+        f->local_variables[index + 1] = low_bytes;
+
+        f->pc ++;
+        return 0;
+    }
 
     // 4b
     astore_0:
@@ -599,6 +1037,115 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc ++;
         return 0;    
     }
+
+    // 50
+    lastore: {
+        uint32_t value_hi = pop(f);
+        uint32_t value_low = pop(f);
+
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to store into non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_LONG) {
+            printLog(FATAL, "Tried to lastore into non-long-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on lastore");
+            return 1;
+        }
+        
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
+
+        arr_vals[index * 2] = value_low;
+        arr_vals[(index * 2) + 1] = value_hi;
+
+        f->pc ++;
+        return 0;    
+    }
+
+    // 51
+    fastore: {
+        int32_t value = pop(f);
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to store into non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_FLOAT) {
+            printLog(FATAL, "Tried to aastore into non-float-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on fastore");
+            return 1;
+        }
+        
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
+
+        arr_vals[index] = value;
+
+        f->pc ++;
+        return 0;    
+    }
+
+    // 52
+    dastore: {
+        uint32_t value_hi = pop(f);
+        uint32_t value_low = pop(f);
+
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* array_object = getObject(arr_handle, h);
+
+        if (array_object->kind != OBJ_ARRAY) {
+            printLog(FATAL, "Tried to store into non-array object");
+            exit(1);
+        }
+        if (array_object->as.array.elem_type != ARR_DOUBLE) {
+            printLog(FATAL, "Tried to dastore into non-long-array");
+            exit(1);
+        }
+        if (array_object->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on dastore");
+            return 1;
+        }
+        
+        uint32_t* arr_vals = (uint32_t*) array_object->as.array.data;
+
+        arr_vals[index * 2] = value_low;
+        arr_vals[(index * 2) + 1] = value_hi;
+
+        f->pc ++;
+        return 0;    
+    }
+
 
     // 53
     aastore: {
