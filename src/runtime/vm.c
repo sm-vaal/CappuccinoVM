@@ -183,20 +183,24 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x72] = &&frem,        [0x73] = &&drem,
         [0x74] = &&ineg,        [0x75] = &&lneg,
         [0x76] = &&fneg,        [0x77] = &&dneg,
+        [0x78] = &&ishl,        [0x79] = &&lshl,
+        [0x7A] = &&ishr,        [0x7B] = &&lshr,
+        [0x7C] = &&iushr,       [0x7D] = &&lushr,
+        [0x7E] = &&iand,        [0x7F] = &&land,
 
-        [0x78] = &&ishl,        [0x7A] = &&ishr,
-                                [0x7C] = &&iushr, 
-                                [0x7E] = &&iand,
+        [0x80] = &&ior,         [0x81] = &&lor,
+        [0x82] = &&ixor,        [0x83] = &&lxor,
+        [0x84] = &&iinc,        [0x85] = &&i2l,
+        [0x86] = &&i2f,         [0x87] = &&i2d,
+        [0x88] = &&l2i,         [0x89] = &&l2f,
+        [0x8A] = &&l2d,         [0x8B] = &&f2i,    
+        [0x8C] = &&f2l,         [0x8D] = &&f2d,
+        [0x8E] = &&d2i,         [0x8F] = &&d2l,     
 
-        [0x80] = &&ior,
-        [0x82] = &&ixor,
-        [0x84] = &&iinc,
-        [0x86] = &&i2f,
-        [0x8B] = &&f2i,
-
-        [0x91] = &&i2b,         [0x92] = &&i2c,
-        [0x93] = &&i2s,
-        [0x95] = &&fcmpl,       [0x96] = &&fcmpg,
+        [0x90] = &&d2f,         [0x91] = &&i2b,
+        [0x92] = &&i2c,         [0x93] = &&i2s,
+        [0x95] = &&fcmpl,       
+        [0x96] = &&fcmpg,
 
         [0x99] = &&ifeq,        [0x9A] = &&ifne,
         [0x9B] = &&iflt,        [0x9C] = &&ifge,
@@ -1715,7 +1719,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         uint32_t hi_1 = pop(f);
         uint32_t lo_1 = pop(f);
-        uint64_t num1 = hi_1 << 32 | lo_1;
+        uint64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
 
         int64_t res = num1 % num2;
 
@@ -1847,11 +1851,43 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 79
+    lshl: {
+        uint32_t shamt = pop(f) & 0b111111; // at most 63
+
+        uint32_t hi = pop(f);
+        uint32_t lo = pop(f);
+        int64_t num = ((uint64_t)hi << 32) | lo;
+
+        num = num << shamt;
+
+        push(f, num & 0xFFFFFFFF);
+        push(f, (num >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
     // 7a
     ishr: {
         uint32_t shamt = pop(f) & 0b11111;
         int32_t val = (int32_t) pop(f);
         push(f, val >> shamt);
+        f->pc++;
+        return 0;
+    }
+
+    // 7b
+    lshr: {
+        uint32_t shamt = pop(f) & 0b111111; // at most 63
+
+        uint32_t hi = pop(f);
+        uint32_t lo = pop(f);
+        int64_t num = ((uint64_t)hi << 32) | lo;
+
+        num = num >> shamt;
+
+        push(f, num & 0xFFFFFFFF);
+        push(f, (num >> 32) & 0xFFFFFFFF);
         f->pc++;
         return 0;
     }
@@ -1865,6 +1901,22 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 7d
+    lushr: {
+        uint32_t shamt = pop(f) & 0b111111; // at most 63
+
+        uint32_t hi = pop(f);
+        uint32_t lo = pop(f);
+        uint64_t num = ((uint64_t)hi << 32) | lo;
+
+        num = num >> shamt;
+
+        push(f, num & 0xFFFFFFFF);
+        push(f, (num >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
     // 7e
     iand: {
         int32_t value2 = pop(f);
@@ -1873,6 +1925,25 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc++;
         return 0;
     }
+
+    // 7f
+    land: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        uint64_t num2 = ((uint64_t)hi_2 << 32 )| lo_2;
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        uint64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
+
+        uint64_t res = num1 & num2;
+
+        push(f, res & 0xFFFFFFFF);
+        push(f, (res >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
 
     // 80
     ior: {
@@ -1883,11 +1954,47 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
-    //82
+    // 81
+    lor: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        uint64_t num2 = ((uint64_t)hi_2 << 32 )| lo_2;
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        uint64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
+
+        uint64_t res = num1 | num2;
+
+        push(f, res & 0xFFFFFFFF);
+        push(f, (res >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+    // 82
     ixor: {
         int32_t value2 = pop(f);
         int32_t value1 = pop(f);
         push(f, value1 ^ value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 83
+    lxor: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        uint64_t num2 = ((uint64_t)hi_2 << 32 )| lo_2;
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        uint64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
+
+        uint64_t res = num1 ^ num2;
+
+        push(f, res & 0xFFFFFFFF);
+        push(f, (res >> 32) & 0xFFFFFFFF);
         f->pc++;
         return 0;
     }
@@ -1906,6 +2013,16 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 85
+    i2l: {
+        int32_t integer = pop(f);
+        int64_t longint = (int64_t) integer;
+        push(f, longint & 0xFFFFFFFF);
+        push(f, (longint >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
     // 86 
     i2f: {
         int32_t integer = pop(f);
@@ -1916,6 +2033,58 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         f->pc++;
         return 0;
     }
+
+    // 87
+    i2d: {
+        int32_t integer = pop(f);
+        double doub = (double) integer;
+        uint64_t bits;
+        memcpy(&bits, &doub, sizeof(double));
+        push(f, bits & 0xFFFFFFFF);
+        push(f, (bits >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+    // 88
+    l2i: {
+        uint32_t hi = pop(f); // discarded
+        uint32_t lo = pop(f);
+        push(f, lo);
+        f->pc++;
+        return 0;
+    } 
+
+    // 89
+    l2f: {
+        uint32_t hi = pop(f); // discarded
+        uint32_t lo = pop(f);
+        uint64_t num = ((uint64_t)hi << 32 )| lo;
+
+        float flt = (float) num;
+        uint32_t flt_bits;
+        memcpy(&flt_bits, &flt, sizeof(uint32_t));
+        push(f, flt_bits);
+        f->pc++;
+        return 0;
+    } 
+
+    // 8a
+    l2d: {
+        uint32_t hi = pop(f); // discarded
+        uint32_t lo = pop(f);
+        uint64_t num = ((uint64_t)hi << 32 )| lo;
+
+        double doub = (double) num;
+        uint64_t doub_bits;
+        memcpy(&doub_bits, &doub, sizeof(uint64_t));
+       
+        push(f, doub_bits & 0xFFFFFFFF);
+        push(f, (doub_bits >> 32) & 0xFFFFFFFF);
+        
+        f->pc++;
+        return 0;
+    } 
 
     // 8b
     f2i: {
@@ -1928,6 +2097,90 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 8c
+    f2l: {
+        int32_t float_bytes = pop(f);
+        float flt;
+        memcpy(&flt, &float_bytes, sizeof(float));
+        int64_t long_int = (int64_t) flt;
+        push(f, long_int & 0xFFFFFFFF);
+        push(f, (long_int >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+    // 8d
+    f2d: {
+        int32_t float_bytes = pop(f);
+        float flt;
+        memcpy(&flt, &float_bytes, sizeof(float));
+
+        double doub = (double) flt;
+        uint64_t doub_bytes;
+        memcpy(&doub_bytes, &doub, sizeof(uint64_t));
+
+        push(f, doub_bytes & 0xFFFFFFFF);
+        push(f, (doub_bytes >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+    // 8e
+    d2i: {
+        uint32_t doub_hi = pop(f);
+        uint32_t doub_lo = pop(f);
+
+        uint64_t doub_bits = ((uint64_t)doub_hi << 32) | doub_lo;
+
+        double doub;
+        memcpy(&doub, &doub_bits, sizeof(double));
+
+        int32_t integer = (int32_t) doub;
+
+        push(f, integer);
+
+        f->pc++;
+        return 0;
+    }
+
+    // 8f
+    d2l: {
+        uint32_t doub_hi = pop(f);
+        uint32_t doub_lo = pop(f);
+
+        uint64_t doub_bits = ((uint64_t)doub_hi << 32) | doub_lo;
+
+        double doub;
+        memcpy(&doub, &doub_bits, sizeof(double));
+
+        int64_t long_int = (int64_t) doub;
+
+        push(f, long_int & 0xFFFFFFFF);
+        push(f, (long_int >> 32) & 0xFFFFFFFF);
+
+        f->pc++;
+        return 0;
+    }
+
+    // 90
+    d2f: {
+        uint32_t doub_hi = pop(f);
+        uint32_t doub_lo = pop(f);
+
+        uint64_t doub_bits = ((uint64_t)doub_hi << 32) | doub_lo;
+
+        double doub;
+        memcpy(&doub, &doub_bits, sizeof(double));
+
+        float flt = (float) doub;
+        uint32_t flt_bits;
+        memcpy(&flt_bits, &flt, sizeof(uint32_t));
+
+        push(f, flt_bits);
+
+        f->pc++;
+        return 0;
+    }
 
     // 91
     i2b: {

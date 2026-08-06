@@ -19,6 +19,7 @@ add_executable( CappuccinoVM
     src/class_parser/parsing.c
     src/class_parser/hash.c
 )
- 
+
+target_link_libraries(CappuccinoVM PRIVATE m) 
 
 
