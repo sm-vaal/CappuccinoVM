@@ -110,8 +110,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
     uint8_t op = f->code[f->pc];
 
-    // NOTE: I use the same labels for a few opcodes because I don't
-    // enforce strict typing for variables (everyting is an int32)
+    // NOTE: I jump to the same labels for a few opcodes because I don't
+    // enforce strict typing for stack/local variables (everyting is an int32),
     // so pushing a float or an int is equal. Same with doubles and longs.
     static void* dispatch_table[] = {
         [0 ... 255] = &&unimplemented, 
@@ -128,17 +128,17 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x10] = &&bipush,      [0x11] = &&sipush,
         [0x12] = &&ldc,         [0x13] = &&ldc_w,
         [0x14] = &&ldc2_w,      [0x15] = &&iload,
-        [0x16] = &&lload,       [0x17] = &&iload, // fload works like iload
-        [0x18] = &&lload,       [0x19] = &&aload, // dload works like lload
+        [0x16] = &&lload,       [0x17] = &&iload,
+        [0x18] = &&lload,       [0x19] = &&aload,
         [0x1A] = &&iload_0,     [0x1B] = &&iload_1,
         [0x1C] = &&iload_2,     [0x1D] = &&iload_3,
-        [0x1E] = &&lload_0,     [0x1F] = &&iload_1,
+        [0x1E] = &&lload_0,     [0x1F] = &&lload_1,
 
         [0x20] = &&lload_2,     [0x21] = &&lload_3,
-        [0x22] = &&iload_0,     [0x23] = &&iload_1, // floats work like ints
+        [0x22] = &&iload_0,     [0x23] = &&iload_1,
         [0x24] = &&iload_2,     [0x25] = &&iload_3,
         [0x26] = &&lload_0,     [0x27] = &&lload_1,
-        [0x28] = &&lload_2,     [0x29] = &&lload_3, // doubles work like longs
+        [0x28] = &&lload_2,     [0x29] = &&lload_3,
         [0x2A] = &&aload_0,     [0x2B] = &&aload_1,
         [0x2C] = &&aload_2,     [0x2D] = &&aload_3,
         [0x2E] = &&iaload,      [0x2F] = &&laload,
@@ -147,14 +147,14 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0x32] = &&aaload,      [0x33] = &&baload,  
         [0x34] = &&caload,      [0x35] = &&saload,
         [0x36] = &&istore,      [0x37] = &&lstore,
-        [0x38] = &&istore,      [0x39] = &&lstore, // float=int, double=long
+        [0x38] = &&istore,      [0x39] = &&lstore,
         [0x3A] = &&astore,      [0x3B] = &&istore_0,
         [0x3C] = &&istore_1,    [0x3D] = &&istore_2,
         [0x3E] = &&istore_3,    [0x3F] = &&lstore_0,
 
         [0x40] = &&lstore_1,    [0x41] = &&lstore_2,
         [0x42] = &&lstore_3,    [0x43] = &&istore_0,   
-        [0x44] = &&istore_1,    [0x45] = &&istore_2, // floats work like ints
+        [0x44] = &&istore_1,    [0x45] = &&istore_2,
         [0x46] = &&istore_3,    [0x47] = &&lstore_0,
         [0x48] = &&lstore_1,    [0x49] = &&lstore_2,
         [0x4A] = &&lstore_3,    [0x4B] = &&astore_0,   
@@ -163,39 +163,44 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         [0x50] = &&lastore,     [0x51] = &&fastore,
         [0x52] = &&dastore,     [0x53] = &&aastore,
-        [0x57] = &&pop,
-        [0x59] = &&dup,
-        [0x5A] = &&dup_x1,
-        [0x5F] = &&swap,
+        [0x54] = &&bastore,     [0x55] = &&castore,
+        [0x56] = &&sastore,     [0x57] = &&pop,
+        [0x58] = &&pop2,        [0x59] = &&dup,
+        [0x5A] = &&dup_x1,      [0x5B] = &&dup_x2,
+        [0x5C] = &&dup2,        [0x5D] = &&dup2_x1,
+        [0x5E] = &&dup2_x2,     [0x5F] = &&swap,
 
-        [0x60] = &&iadd,
+        [0x60] = &&iadd,        [0x61] = &&ladd,
+        [0x62] = &&fadd,        [0x63] = &&dadd,
+        [0x64] = &&isub,        [0x65] = &&lsub,
+        [0x66] = &&fsub,        [0x67] = &&dsub,
+        [0x68] = &&imul,        [0x69] = &&lmul,
+        [0x6A] = &&fmul,        [0x6B] = &&dmul,
+        [0x6C] = &&idiv,        [0x6D] = &&ldiv,
+        [0x6E] = &&fdiv,        [0x6F] = &&ddiv,
 
-        [0x64] = &&isub, 
+        [0x70] = &&irem,        [0x71] = &&lrem,
+        [0x72] = &&frem,        [0x73] = &&drem,
+        [0x74] = &&ineg,        [0x75] = &&lneg,
+        [0x76] = &&fneg,        [0x77] = &&dneg,
 
-        [0x68] = &&imul,
+        [0x78] = &&ishl,        [0x7A] = &&ishr,
+                                [0x7C] = &&iushr, 
+                                [0x7E] = &&iand,
 
-        [0x6A] = &&fmul,
-
-        [0x6C] = &&idiv,
-
-        [0x70] = &&irem,
-
-        [0x78] = &&ishl,      [0x7A] = &&ishr,
-                              [0x7C] = &&iushr, 
-                              [0x7E] = &&iand,
         [0x80] = &&ior,
         [0x82] = &&ixor,
         [0x84] = &&iinc,
         [0x86] = &&i2f,
         [0x8B] = &&f2i,
 
-        [0x91] = &&i2b,       [0x92] = &&i2c,
+        [0x91] = &&i2b,         [0x92] = &&i2c,
         [0x93] = &&i2s,
-        [0x95] = &&fcmpl,     [0x96] = &&fcmpg,
+        [0x95] = &&fcmpl,       [0x96] = &&fcmpg,
 
-        [0x99] = &&ifeq,      [0x9A] = &&ifne,
-        [0x9B] = &&iflt,      [0x9C] = &&ifge,
-        [0x9D] = &&ifgt,      [0x9E] = &&ifle,
+        [0x99] = &&ifeq,        [0x9A] = &&ifne,
+        [0x9B] = &&iflt,        [0x9C] = &&ifge,
+        [0x9D] = &&ifgt,        [0x9E] = &&ifle,
         [0x9F] = &&if_icmpeq, 
         
         [0xA0] = &&if_icmpne, [0xA1] = &&if_icmplt, 
@@ -215,6 +220,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0xBD] = &&anewarray,     [0xBE] = &&arraylength,
 
         [0xC0] = &&checkcast,     [0xC1] = &&instanceof, 
+        [0xC4] = &&wide,
         [0xC7] = &&ifnonnull
     };
 
@@ -1022,7 +1028,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             exit(1);
         }
         if (array_object->as.array.elem_type != ARR_INT) {
-            printLog(FATAL, "Tried to aastore into non-int-array");
+            printLog(FATAL, "Tried to iastore into non-int-array");
             exit(1);
         }
         if (array_object->as.array.length <= index) {
@@ -1178,8 +1184,106 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;        
     }
 
+    // 54
+    bastore: {
+        uint32_t val = pop(f);
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* arr = getObject(arr_handle, h);
+
+        if (arr->as.array.elem_type != ARR_BYTE && arr->as.array.elem_type != ARR_BOOLEAN) {
+            printLog(FATAL, "Tried to bastore into non-byte/boolean-array object");
+            exit(1);
+        }
+        if (arr->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on bastore");
+            return 1;
+        }
+        
+        uint8_t* arr_vals = (uint8_t*) arr->as.array.data;
+
+        arr_vals[index] = val;
+
+        f->pc ++;
+        return 0;        
+    }
+
+    // 55
+    castore: {
+        uint32_t val = pop(f);
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* arr = getObject(arr_handle, h);
+
+        if (arr->as.array.elem_type != ARR_CHAR) {
+            printLog(FATAL, "Tried to bastore into non-char-array object");
+            exit(1);
+        }
+        if (arr->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on castore");
+            return 1;
+        }
+        
+        uint16_t* arr_vals = (uint16_t*) arr->as.array.data;
+
+        arr_vals[index] = val;
+
+        f->pc ++;
+        return 0;        
+    }
+
+    // 56
+    sastore: {
+        uint32_t val = pop(f);
+        int32_t index = pop(f);
+        uint32_t arr_handle = pop(f);
+
+        if (arr_handle == 0) {
+            raiseException(t, e, "NullPointerException", "Dereferenced null array");
+            return 1;
+        }
+
+        JavaObject* arr = getObject(arr_handle, h);
+
+        if (arr->as.array.elem_type != ARR_SHORT) {
+            printLog(FATAL, "Tried to bastore into non-short-array object");
+            exit(1);
+        }
+        if (arr->as.array.length <= index) {
+            raiseException(t, e, "ArrayIndexOutOfBoundsException", "on sastore");
+            return 1;
+        }
+        
+        uint16_t* arr_vals = (uint16_t*) arr->as.array.data;
+
+        arr_vals[index] = val;
+
+        f->pc ++;
+        return 0;        
+    }
+
     // 57
     pop: {
+        pop(f);
+        f->pc++;
+        return 0;
+    }
+
+    // 58
+    pop2: {
+        pop(f);
         pop(f);
         f->pc++;
         return 0;
@@ -1205,6 +1309,61 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 5b
+    dup_x2: {
+        int32_t value1 = pop(f);
+        int32_t value2 = pop(f);
+        int32_t value3 = pop(f);
+        push(f, value1);
+        push(f, value3);
+        push(f, value2);
+        push(f, value1);
+        f->pc++;
+        return 0;
+    }
+
+    // 5c
+    dup2: {
+        int32_t value1 = pop(f);
+        int32_t value2 = pop(f);
+        push(f, value2);
+        push(f, value1);
+        push(f, value2);
+        push(f, value1);
+        f->pc++;
+        return 0;
+    }
+
+    // 5d
+    dup2_x1: {
+        int32_t value1 = pop(f);
+        int32_t value2 = pop(f);
+        int32_t value3 = pop(f);
+        push(f, value2);
+        push(f, value1);
+        push(f, value3);
+        push(f, value2);
+        push(f, value1);
+        f->pc++;
+        return 0;
+    }
+
+    // 5e
+    dup2_x2: {
+        int32_t value1 = pop(f);
+        int32_t value2 = pop(f);
+        int32_t value3 = pop(f);
+        int32_t value4 = pop(f);
+        push(f, value2);
+        push(f, value1);
+        push(f, value4);
+        push(f, value3);
+        push(f, value2);
+        push(f, value1);
+        f->pc++;
+        return 0;
+    }
+
     // 5f
     swap: {
         uint32_t top = pop(f);
@@ -1224,11 +1383,145 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 61
+    ladd: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        uint64_t num2 = ((uint64_t)hi_2 << 32 )| lo_2;
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        uint64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
+
+        uint64_t res = num1 + num2;
+
+        push(f, res & 0xFFFFFFFF);
+        push(f, (res >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+    // 62
+    fadd: {
+        uint32_t val_2_bytes = pop(f);
+        uint32_t val_1_bytes = pop(f);
+
+        float val_1, val_2, res;
+        memcpy(&val_1, &val_1_bytes, sizeof(float));
+        memcpy(&val_2, &val_2_bytes, sizeof(float));
+
+        res = val_1 + val_2;
+        uint32_t res_bytes; 
+        memcpy(&res_bytes, &res, sizeof(float));
+
+        push(f, res_bytes);
+        f->pc++;
+        return 0;
+    }
+
+    // 63
+    dadd: {
+        uint32_t val_2_hi = pop(f);
+        uint32_t val_2_lo = pop(f);
+
+        uint32_t val_1_hi = pop(f);
+        uint32_t val_1_lo = pop(f);
+
+        uint64_t bits_2 = ((uint64_t)val_2_hi << 32) | val_2_lo;
+        uint64_t bits_1 = ((uint64_t)val_1_hi << 32) | val_1_lo;
+
+        double val_1, val_2, res;
+
+        memcpy(&val_2, &bits_2, sizeof(double));
+        memcpy(&val_1, &bits_1, sizeof(double));
+
+        res = val_1 + val_2;
+
+        uint64_t res_bits;
+        memcpy(&res_bits, &res, sizeof(double));
+
+        uint32_t res_hi = (uint32_t)(res_bits >> 32);
+        uint32_t res_lo = (uint32_t)(res_bits & 0xFFFFFFFF);
+
+        push(f, res_lo);
+        push(f, res_hi);
+
+        f->pc++;
+        return 0;
+    }
+
     // 64
     isub: {
         int32_t value2 = pop(f); // y
         int32_t value1 = pop(f); // x
         push(f, value1 - value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 65
+    lsub: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        uint64_t num2 = ((uint64_t)hi_2 << 32) | lo_2;
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        uint64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
+
+        uint64_t res = num1 - num2;
+
+        push(f, res & 0xFFFFFFFF);
+        push(f, (res >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+    // 66
+    fsub: {
+        uint32_t val_2_bytes = pop(f);
+        uint32_t val_1_bytes = pop(f);
+
+        float val_1, val_2, res;
+        memcpy(&val_1, &val_1_bytes, sizeof(float));
+        memcpy(&val_2, &val_2_bytes, sizeof(float));
+
+        res = val_1 - val_2;
+        uint32_t res_bytes; 
+        memcpy(&res_bytes, &res, sizeof(float));
+
+        push(f, res_bytes);
+        f->pc++;
+        return 0;
+    }
+
+    // 67
+    dsub: {
+        uint32_t val_2_hi = pop(f);
+        uint32_t val_2_lo = pop(f);
+
+        uint32_t val_1_hi = pop(f);
+        uint32_t val_1_lo = pop(f);
+
+        uint64_t bits_2 = ((uint64_t)val_2_hi << 32) | val_2_lo;
+        uint64_t bits_1 = ((uint64_t)val_1_hi << 32) | val_1_lo;
+
+        double val_1, val_2, res;
+
+        memcpy(&val_2, &bits_2, sizeof(double));
+        memcpy(&val_1, &bits_1, sizeof(double));
+
+        res = val_1 - val_2;
+
+        uint64_t res_bits;
+        memcpy(&res_bits, &res, sizeof(double));
+
+        uint32_t res_hi = (uint32_t)(res_bits >> 32);
+        uint32_t res_lo = (uint32_t)(res_bits & 0xFFFFFFFF);
+
+        push(f, res_lo);
+        push(f, res_hi);
+
         f->pc++;
         return 0;
     }
@@ -1242,21 +1535,70 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 69
+    lmul: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        uint64_t num2 = ((uint64_t)hi_2 << 32) | lo_2;
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        uint64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
+
+        uint64_t res = num1 * num2;
+
+        push(f, res & 0xFFFFFFFF);
+        push(f, (res >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+
     // 6a
     fmul: {
-        int32_t value2 = pop(f);
-        int32_t value1 = pop(f);
+        uint32_t val_2_bytes = pop(f);
+        uint32_t val_1_bytes = pop(f);
 
-        float val2_f = *((float*)&value2);
-        float val1_f = *((float*)&value1);
+        float val1_f, val2_f;
+        memcpy(&val1_f, &val_1_bytes, sizeof(float));
+        memcpy(&val2_f, &val_2_bytes, sizeof(float));
 
+        float res = val1_f * val2_f;
+        uint32_t res_bytes;
+        memcpy(&res_bytes, &res, sizeof(float));
 
-        float res = val2_f * val1_f;
+        push(f, res_bytes);
+        f->pc++;
+        return 0;
+    }
 
-        if (isnan(val2_f) || isnan(val1_f)) 
-            res = NAN;
+    // 6b
+    dmul: {
+        uint32_t val_2_hi = pop(f);
+        uint32_t val_2_lo = pop(f);
 
-        push(f, *((int32_t*)&res));
+        uint32_t val_1_hi = pop(f);
+        uint32_t val_1_lo = pop(f);
+
+        uint64_t bits_2 = ((uint64_t)val_2_hi << 32) | val_2_lo;
+        uint64_t bits_1 = ((uint64_t)val_1_hi << 32) | val_1_lo;
+
+        double val_1, val_2, res;
+
+        memcpy(&val_2, &bits_2, sizeof(double));
+        memcpy(&val_1, &bits_1, sizeof(double));
+
+        res = val_1 * val_2;
+
+        uint64_t res_bits;
+        memcpy(&res_bits, &res, sizeof(double));
+
+        uint32_t res_hi = (uint32_t)(res_bits >> 32);
+        uint32_t res_lo = (uint32_t)(res_bits & 0xFFFFFFFF);
+
+        push(f, res_lo);
+        push(f, res_hi);
+
         f->pc++;
         return 0;
     }
@@ -1274,6 +1616,79 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 6d
+    ldiv: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        int64_t num2 = ((uint64_t)hi_2 << 32) | lo_2;
+
+        if (num2 == 0) {
+            raiseException(t, e, "ArithmeticException", "/ by zero");
+            return 1;
+        }
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        int64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
+
+        int64_t res = num1 / num2;
+
+        push(f, res & 0xFFFFFFFF);
+        push(f, (res >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    }
+
+
+    // 6e
+    fdiv: {
+        uint32_t val_2_bytes = pop(f);
+        uint32_t val_1_bytes = pop(f);
+
+        float val1_f, val2_f;
+        memcpy(&val1_f, &val_1_bytes, sizeof(float));
+        memcpy(&val2_f, &val_2_bytes, sizeof(float));
+
+        float res = val1_f / val2_f;
+        uint32_t res_bytes;
+        memcpy(&res_bytes, &res, sizeof(float));
+
+        push(f, res_bytes);
+        f->pc++;
+        return 0;
+    }
+
+    // 6f
+    ddiv: {
+        uint32_t val_2_hi = pop(f);
+        uint32_t val_2_lo = pop(f);
+
+        uint32_t val_1_hi = pop(f);
+        uint32_t val_1_lo = pop(f);
+
+        uint64_t bits_2 = ((uint64_t)val_2_hi << 32) | val_2_lo;
+        uint64_t bits_1 = ((uint64_t)val_1_hi << 32) | val_1_lo;
+
+        double val_1, val_2, res;
+
+        memcpy(&val_2, &bits_2, sizeof(double));
+        memcpy(&val_1, &bits_1, sizeof(double));
+
+        res = val_1 / val_2;
+
+        uint64_t res_bits;
+        memcpy(&res_bits, &res, sizeof(double));
+
+        uint32_t res_hi = (uint32_t)(res_bits >> 32);
+        uint32_t res_lo = (uint32_t)(res_bits & 0xFFFFFFFF);
+
+        push(f, res_lo);
+        push(f, res_hi);
+
+        f->pc++;
+        return 0;
+    }
+
     // 70
     irem: {
         int32_t value2 = pop(f);
@@ -1283,6 +1698,141 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             return 1; // exceptions return 1
         }
         push(f, value1 % value2);
+        f->pc++;
+        return 0;
+    }
+
+    // 71
+    lrem: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        uint64_t num2 = ((uint64_t)hi_2 << 32) | lo_2;
+
+        if (num2 == 0) {
+            raiseException(t, e, "ArithmeticException", "Modulo by zero");
+            return 1;
+        }
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        uint64_t num1 = hi_1 << 32 | lo_1;
+
+        int64_t res = num1 % num2;
+
+        push(f, res & 0xFFFFFFFF);
+        push(f, (res >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    } 
+
+    // 72
+    frem: {
+        uint32_t val_2_bytes = pop(f);
+        uint32_t val_1_bytes = pop(f);
+
+        float val1_f, val2_f;
+        memcpy(&val1_f, &val_1_bytes, sizeof(float));
+        memcpy(&val2_f, &val_2_bytes, sizeof(float));
+
+        float res = fmodf(val1_f, val2_f);
+        uint32_t res_bytes;
+        memcpy(&res_bytes, &res, sizeof(float));
+
+        push(f, res_bytes);
+        f->pc++;
+        return 0;
+    }
+
+    // 73
+    drem: {
+        uint32_t val_2_hi = pop(f);
+        uint32_t val_2_lo = pop(f);
+
+        uint32_t val_1_hi = pop(f);
+        uint32_t val_1_lo = pop(f);
+
+        uint64_t bits_2 = ((uint64_t)val_2_hi << 32) | val_2_lo;
+        uint64_t bits_1 = ((uint64_t)val_1_hi << 32) | val_1_lo;
+
+        double val_1, val_2;
+
+        memcpy(&val_2, &bits_2, sizeof(double));
+        memcpy(&val_1, &bits_1, sizeof(double));
+
+        double res = fmod(val_1, val_2);
+
+        uint64_t res_bits;
+        memcpy(&res_bits, &res, sizeof(double));
+
+        uint32_t res_hi = (uint32_t)(res_bits >> 32);
+        uint32_t res_lo = (uint32_t)(res_bits & 0xFFFFFFFF);
+
+        push(f, res_lo);
+        push(f, res_hi);
+
+        f->pc++;
+        return 0;
+    }
+
+    // 74
+    ineg: {
+        int32_t value = pop(f);
+        push(f, -value);
+        f->pc++;
+        return 0;
+    }
+
+    // 75
+    lneg: {
+        uint32_t hi = pop(f);
+        uint32_t lo = pop(f);
+        int64_t num = ((uint64_t)hi << 32) | lo;
+        num = -num;
+
+        push(f, num & 0xFFFFFFFF);
+        push(f, (num >> 32) & 0xFFFFFFFF);
+        f->pc++;
+        return 0;
+    } 
+
+    // 76
+    fneg: {
+        int32_t val_bytes = pop(f);
+
+        float val;
+        memcpy(&val, &val_bytes, sizeof(uint32_t));
+        val = -val;
+        int32_t neg_bytes;
+        memcpy(&neg_bytes, &val, sizeof(uint32_t));
+
+        push(f, neg_bytes);
+        f->pc++;
+        return 0;
+    }
+
+
+    // 77
+    dneg: {
+        uint32_t val_hi = pop(f);
+        uint32_t val_1_lo = pop(f);
+
+        uint64_t bits = ((uint64_t)val_hi << 32) | val_1_lo;
+
+        double val;
+
+        memcpy(&val, &bits, sizeof(double));
+
+        val = -val;
+
+        uint64_t res_bits;
+        memcpy(&res_bits, &val, sizeof(double));
+
+        uint32_t res_hi = (uint32_t)(res_bits >> 32);
+        uint32_t res_lo = (uint32_t)(res_bits & 0xFFFFFFFF);
+
+        push(f, res_lo);
+        push(f, res_hi);
+
         f->pc++;
         return 0;
     }
@@ -1360,7 +1910,9 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     i2f: {
         int32_t integer = pop(f);
         float flt = (float) integer;
-        push(f, *((int32_t*) &flt));
+        int32_t bits;
+        memcpy(&bits, &flt, sizeof(float));
+        push(f, bits);
         f->pc++;
         return 0;
     }
@@ -1368,7 +1920,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     // 8b
     f2i: {
         int32_t float_bytes = pop(f);
-        float flt = (float) float_bytes;
+        float flt;
+        memcpy(&flt, &float_bytes, sizeof(float));
         int32_t integer = (int32_t) flt;
         push(f, integer);
         f->pc++;
@@ -1408,42 +1961,42 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
     // 95
     fcmpl: {
-        uint32_t value2 = pop(f);
-        uint32_t value1 = pop(f);
+        uint32_t value2_bits = pop(f);
+        uint32_t value1_bits = pop(f);
+        float value1, value2;
+        memcpy(&value1, &value1_bits, sizeof(float));
+        memcpy(&value2, &value2_bits, sizeof(float));
 
-        if (isnan(*((float*)&value1)) || isnan(*((float*)&value2))) {
+        if (isnan(value1) || isnan(value2)) {
             push(f, -1);
-        }
-
-        if (*((float*)&value1) > *((float*)&value2)) {
+        } else if (value1 > value2) {
             push(f, 1);
-        } else if (*((float*)&value1) < *((float*)&value2)) {
+        } else if (value1 < value2) {
             push(f, -1);
         } else {
             push(f, 0);
         }
-
         f->pc++;
         return 0;
     }
 
     // 96
     fcmpg: {
-        uint32_t value2 = pop(f);
-        uint32_t value1 = pop(f);
+        uint32_t value2_bits = pop(f);
+        uint32_t value1_bits = pop(f);
+        float value1, value2;
+        memcpy(&value1, &value1_bits, sizeof(float));
+        memcpy(&value2, &value2_bits, sizeof(float));
 
-        if (isnan(*((float*)&value1)) || isnan(*((float*)&value2))) {
+        if (isnan(value1) || isnan(value2)) {
             push(f, 1);
-        }
-
-        if (*((float*)&value1) > *((float*)&value2)) {
+        } else if (value1 > value2) {
             push(f, 1);
-        } else if (*((float*)&value1) < *((float*)&value2)) {
+        } else if (value1 < value2) {
             push(f, -1);
         } else {
             push(f, 0);
         }
-
         f->pc++;
         return 0;
     }
@@ -2214,6 +2767,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             // TODO: proper array type checking
             // for now this is fine
             push(f, 1);
+            f->pc += 3;
+            return 0;
         } else {
             if (is_instance_of(object->as.instance.clazz, target_class, ht)) {
                 f->pc += 3;
@@ -2262,6 +2817,72 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         f->pc += 3;
         return 0;
+    }
+
+    // c4
+    // NOTE: wide is a special opcode: it modifies the behavior of the
+    // next opcode. So, instead of setting a flag and checking every time
+    // (which isn't great for branch predictors and wastes time) we can just
+    // have a mini-dispatch-table WITHIN wide. We run 2 instructions at once 
+    wide: {
+        static void* wide_dispatch_table[] = {
+            [0 ... 255] = &&wide_unimplemented,
+            // 32b iload, fload, aload
+            [0x15] = &&wide_iload,    [0x17] = &&wide_iload,   [0x19] = &&wide_iload,
+            // 64b lload, dload
+            [0x16] = &&wide_lload,    [0x18] = &&wide_lload,
+            // 32b istore, fstore, astore
+            [0x36] = &&wide_istore,   [0x38] = &&wide_istore,  [0x3A] = &&wide_istore, 
+            // 64b lstore, dstore
+            [0x37] = &&wide_lstore,   [0x39] = &&wide_lstore, 
+            // iinc and ret are different
+            [0x36] = &&wide_iinc,     [0xA9] = &&wide_ret 
+
+        };
+
+        uint8_t next_op = f->code[f->pc + 1];
+        uint16_t index = (f->code[f->pc + 2] << 8) | f->code[f->pc + 3];
+
+        goto *wide_dispatch_table[next_op];
+
+        wide_iload:
+            push(f, f->local_variables[index]);
+            f->pc += 4;
+            return 0;
+
+        wide_lload:
+            push(f, f->local_variables[index]);
+            push(f, f->local_variables[index + 1]);
+            f->pc += 4;
+            return 0;
+
+        wide_istore:
+            int32_t val = pop(f);
+            f->local_variables[index] = val;
+            f->pc += 4;
+            return 0;
+
+        wide_lstore:
+            int32_t hi = pop(f);
+            int32_t lo = pop(f);
+            f->local_variables[index] = hi;
+            f->local_variables[index + 1] = lo;
+            f->pc += 4;
+            return 0;
+
+        wide_iinc:
+            int16_t const_val = (int16_t)((f->code[f->pc + 4] << 8) | f->code[f->pc + 5]);
+            f->local_variables[index] += const_val;
+            f->pc += 6;
+            return 0;
+            
+        wide_ret:
+            f->pc = f->local_variables[index];
+            return 0;
+
+        wide_unimplemented:
+            printLog(FATAL, "WIDE instruction was followed by invalid opcode %02x");
+            return -1;
     }
 
     // c7
