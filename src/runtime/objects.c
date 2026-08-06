@@ -368,6 +368,49 @@ int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHa
     return 0;
 }
 
+// Recursive multidimensional array builder
+uint32_t build_multi_array(Heap* h, Thread* t, ClassFileHashTable* ht, 
+                           int32_t* counts, int current_dim, int total_dims, 
+                           ArrayElementType innermost_type) {
+                           
+    int32_t count = counts[current_dim];
+
+    // base case: we reached the deepest dimension. Allocate the actual primitive (or ref) array.
+    if (current_dim == total_dims - 1) {
+        return allocateArray(h, t, innermost_type, count, ht);
+    }
+
+    // recursive tase: we are at an outer dimension. allocate an array of REFERENCES.
+    uint32_t arr_handle = allocateArray(h, t, ARR_REFERENCE, count, ht);
+    JavaObject* arr_obj = getObject(arr_handle, h);
+    uint32_t* arr_data = (uint32_t*) arr_obj->as.array.data;
+
+    // populate every slot of this array with a sub-array
+    for (int32_t i = 0; i < count; i++) {
+        arr_data[i] = build_multi_array(h, t, ht, counts, current_dim + 1, total_dims, innermost_type);
+    }
+
+    return arr_handle;
+}
+
+ArrayElementType parse_array_type(const char* descriptor) {
+    const char* p = descriptor;
+    while (*p == '[') p++; // Skip all the brackets
+    
+    switch (*p) {
+        case 'I': return ARR_INT;
+        case 'F': return ARR_FLOAT;
+        case 'J': return ARR_LONG;
+        case 'D': return ARR_DOUBLE;
+        case 'B': return ARR_BYTE; // Also booleans
+        case 'Z': return ARR_BOOLEAN;
+        case 'C': return ARR_CHAR;
+        case 'S': return ARR_SHORT;
+        case 'L': return ARR_REFERENCE; // Object array
+        default:  return ARR_REFERENCE;
+    }
+}
+
 
 // GARBAGE COLLECTOR STUFF AHEAD!!!
 

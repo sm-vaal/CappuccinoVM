@@ -194,6 +194,7 @@ int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
 //      a StringLayout struct to properly read strings natively
 StringLayout resolve_string_layout(ClassFile* string_class);
 
+
 // Takes:
 //      -source: pointer to classfile to check
 //      -target_class_name: class name to compare to (source instanceof target)
@@ -202,6 +203,28 @@ StringLayout resolve_string_layout(ClassFile* string_class);
 //      0 if not instance of
 //      1 if instance of
 int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHashTable* ht);
+
+
+// Takes:
+//      -h: heap ptr
+//      -t: thread ptr
+//      -ht: hash table ptr
+//      -counts: pointer to the size of each array
+//      -current_dim: dimension of this one
+//      -total_dims: the total dimensions
+//      -innermost_type: primitive type of innermost arrays (rest are refs to arrays)
+// Returns:
+//      Handle to the created array
+uint32_t build_multi_array(Heap* h, Thread* t, ClassFileHashTable* ht, 
+                           int32_t* counts, int current_dim, int total_dims, 
+                           ArrayElementType innermost_type);
+
+
+// Takes:
+//      -descriptor: the CP descriptor string of the array
+// Returns:
+//      the type, as the ArrayElementType enum
+ArrayElementType parse_array_type(const char* descriptor);                    
 
 
 // Takes:
