@@ -199,20 +199,21 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         [0x90] = &&d2f,         [0x91] = &&i2b,
         [0x92] = &&i2c,         [0x93] = &&i2s,
-        [0x95] = &&fcmpl,       
-        [0x96] = &&fcmpg,
-
-        [0x99] = &&ifeq,        [0x9A] = &&ifne,
-        [0x9B] = &&iflt,        [0x9C] = &&ifge,
-        [0x9D] = &&ifgt,        [0x9E] = &&ifle,
-        [0x9F] = &&if_icmpeq, 
+        [0x94] = &&lcmp,        [0x95] = &&fcmpl,
+        [0x96] = &&fcmpg,       [0x97] = &&dcmpl,
+        [0x98] = &&dcmpg,       [0x99] = &&ifeq,
+        [0x9A] = &&ifne,        [0x9B] = &&iflt,
+        [0x9C] = &&ifge,        [0x9D] = &&ifgt,
+        [0x9E] = &&ifle,        [0x9F] = &&if_icmpeq, 
         
-        [0xA0] = &&if_icmpne, [0xA1] = &&if_icmplt, 
-        [0xA2] = &&if_icmpge, [0xA3] = &&if_icmpgt, 
-        [0xA4] = &&if_icmple, [0xA5] = &&if_acmpeq, 
-        [0xA6] = &&if_acmpne, [0xA7] = &&_goto,
+        [0xA0] = &&if_icmpne,   [0xA1] = &&if_icmplt, 
+        [0xA2] = &&if_icmpge,   [0xA3] = &&if_icmpgt, 
+        [0xA4] = &&if_icmple,   [0xA5] = &&if_acmpeq, 
+        [0xA6] = &&if_acmpne,   [0xA7] = &&_goto,
+        [0xA8] = &&jsr,         [0xA9] = &&ret,
 
-        [0xAC] = &&ireturn,
+        [0xAC] = &&ireturn,     [0xAD] = &&lreturn,
+        [0xAE] = &&ireturn,     [0xAF] = &&lreturn,
 
         [0xB0] = &&areturn,       [0xB1] = &&_return,
         [0xB2] = &&getstatic,     [0xB3] = &&putstatic,
@@ -2212,6 +2213,25 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
+    // 94
+    lcmp: {
+        uint32_t hi_2 = pop(f);
+        uint32_t lo_2 = pop(f);
+        uint64_t num2 = ((uint64_t)hi_2 << 32 )| lo_2;
+
+        uint32_t hi_1 = pop(f);
+        uint32_t lo_1 = pop(f);
+        uint64_t num1 = ((uint64_t)hi_1 << 32) | lo_1;
+
+        int32_t val = 0;
+        if (num1 > num2) val = 1;
+        if (num1 < num2) val = -1;
+
+        push(f, val);
+        f->pc++;
+        return 0;
+    }
+
     // 95
     fcmpl: {
         uint32_t value2_bits = pop(f);
@@ -2246,6 +2266,64 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         } else if (value1 > value2) {
             push(f, 1);
         } else if (value1 < value2) {
+            push(f, -1);
+        } else {
+            push(f, 0);
+        }
+        f->pc++;
+        return 0;
+    }
+
+    // 97
+    dcmpl: {
+        uint32_t val_2_hi = pop(f);
+        uint32_t val_2_lo = pop(f);
+
+        uint32_t val_1_hi = pop(f);
+        uint32_t val_1_lo = pop(f);
+
+        uint64_t bits_2 = ((uint64_t)val_2_hi << 32) | val_2_lo;
+        uint64_t bits_1 = ((uint64_t)val_1_hi << 32) | val_1_lo;
+
+        double val_1, val_2, res;
+
+        memcpy(&val_2, &bits_2, sizeof(double));
+        memcpy(&val_1, &bits_1, sizeof(double));
+
+        if (isnan(val_1) || isnan(val_2)) {
+            push(f, -1);
+        } else if (val_1 > val_2) {
+            push(f, 1);
+        } else if (val_1 < val_2) {
+            push(f, -1);
+        } else {
+            push(f, 0);
+        }
+        f->pc++;
+        return 0;
+    }
+
+    // 98
+    dcmpg: {
+        uint32_t val_2_hi = pop(f);
+        uint32_t val_2_lo = pop(f);
+
+        uint32_t val_1_hi = pop(f);
+        uint32_t val_1_lo = pop(f);
+
+        uint64_t bits_2 = ((uint64_t)val_2_hi << 32) | val_2_lo;
+        uint64_t bits_1 = ((uint64_t)val_1_hi << 32) | val_1_lo;
+
+        double val_1, val_2, res;
+
+        memcpy(&val_2, &bits_2, sizeof(double));
+        memcpy(&val_1, &bits_1, sizeof(double));
+
+        if (isnan(val_1) || isnan(val_2)) {
+            push(f, 1);
+        } else if (val_1 > val_2) {
+            push(f, 1);
+        } else if (val_1 < val_2) {
             push(f, -1);
         } else {
             push(f, 0);
@@ -2451,10 +2529,31 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     // a7
     _goto: {
         int16_t offset = (int16_t) (
-            (f->code[f->pc + 1] << 8) |
+            ((int16_t)f->code[f->pc + 1] << 8) |
              f->code[f->pc + 2]
         );
             f->pc += offset;
+        return 0;
+    }
+
+    // a8
+    jsr: {
+        int16_t offset = (int16_t) (
+            (int16_t)(f->code[f->pc + 1] << 8) |
+             f->code[f->pc + 2]
+        );
+
+        push(f, f->pc + 3);
+
+        f->pc = f->pc + (int32_t)offset;
+
+        return 0;
+    }
+
+    // a9
+    ret: {
+        uint8_t index = f->code[f->pc + 1];
+        f->pc = f->local_variables[index];
         return 0;
     }
 
@@ -2471,6 +2570,24 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         push(t->current_frame, retval);
+        return 0;
+    }
+
+    // ad
+    lreturn: {
+        uint32_t hi = pop(f);
+        uint32_t lo = pop(f);
+
+        Frame* popped = popFrame(t);
+        freeFrame(popped);
+
+        if (t->current_frame == NULL) {
+            return 2;
+        }
+
+        // Push back onto the CALLER'S stack
+        push(t->current_frame, lo);
+        push(t->current_frame, hi);
         return 0;
     }
 
