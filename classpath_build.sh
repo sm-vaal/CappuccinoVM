@@ -37,7 +37,7 @@ fi
 echo -e "${GREEN}[+] Confirmed: Found Java Compiler ($JAVA_VER)${NC}"
 
 # autotools / build system
-for cmd in autoreconf ./configure make 7z; do
+for cmd in autoreconf autoconf make 7z; do
     if ! command -v "$cmd" &> /dev/null; then
         echo -e "${RED}[-] Error: Required command '$cmd' is missing.${NC}"
         echo -e "${YELLOW}[!] Run: sudo apt install build-essential autoconf libtool p7zip-full${NC}"
@@ -45,6 +45,14 @@ for cmd in autoreconf ./configure make 7z; do
         exit 1
     fi
 done
+
+# Verify autoconf version
+if ! autoconf -V &> /dev/null; then
+    echo -e "${RED}[-] Error: autoconf is installed but could not be executed.${NC}"
+    cd ..
+    exit 1
+fi
+
 echo -e "${GREEN}[+] Confirmed: Native build utilities present.${NC}"
 
 cd ..
@@ -102,6 +110,9 @@ echo -e "${BLUE}[*] Extracting .class files to '$BUILD_DIR/'...${NC}"
 
 # clean up the zip file artifact to keep the build directory pristine
 rm -f "$BUILD_DIR/glibj.zip"
+
+# added because if not, INDEX.LIST breaks stuff
+mv "$BUILD_DIR/META-INF/INDEX.LIST" "$BUILD_DIR/META-INF/INDEX.LIST.temp"
 
 echo -e "${BLUE}====================================================${NC}"
 echo -e "${GREEN}[+] SUCCESS: Standard library built and deployed!${NC}"
