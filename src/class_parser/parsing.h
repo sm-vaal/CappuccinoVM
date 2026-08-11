@@ -188,6 +188,7 @@ typedef struct ClassFile {
     ClassInitState init_state;
 } ClassFile;
 
+
 // ##########################
 // ###  CODE ATTRIBUTE    ###
 // ##########################
@@ -333,5 +334,14 @@ method_info* findMainMethod(const ClassFile* cf);
 // Returns:
 //      the code_attribute for that method, NULL if not there
 code_attribute* getCodeAttribute(const ClassFile* cf, const method_info* method);
+
+// Takes:
+//      -cf: pointer to the class file of the class to search in
+//      -field_name: the field itself
+// Returns:
+//      index in JavaObject.as.instance.fields[INDEX] for the field
+// Does:
+//      TODO: make it go up recursively for inheritance
+int32_t findObjectField(ClassFile* cf, const char* field_name);
 
 #endif  

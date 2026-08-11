@@ -63,14 +63,15 @@ int main(int argc, char** argv) {
     };
 
     // third, allocate heap
-    Heap* heap = allocateHeap(256, 128); // TODO: READ FROM A FILE / COMMAND LINE
+    Heap* heap = allocateHeap(10000, 9000); // TODO: READ FROM A FILE / COMMAND LINE
 
     // fourth, allocate dictionary for loaded classes
     ClassFileHashTable* dict = create_hash_table(32768); // TODO: READ FROM A FILE / COMMAND LINE
 
     int status = 0;
     while (status == 0) {
-        if (opt.show_stack) printThread(main_thread);
+        // if (opt.show_stack) printThread(main_thread);
+        if (opt.show_stack) printThreadShort(main_thread);
         status = stepThread(main_thread, &main_thread_exception, heap, dict);
     }
 

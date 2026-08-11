@@ -4,6 +4,7 @@
 #include "structures.h"
 #include "objects.h"
 
+
 // To handle exceptions this is interesting at first
 typedef struct {
     const char* class_name;
@@ -13,7 +14,7 @@ typedef struct {
 
 typedef struct {
     char name[256];        // "java/lang/ArithmeticException"
-    char message[256];     // "div by zero"
+    char message[256];     // "/ by zero"
 
     
     uint32_t obj_handle;   // Handle to the live Throwable object being thrown.
@@ -25,6 +26,16 @@ typedef struct {
     StackTraceElement* backtrace; // size [MAX_STACK_FRAMES];
     int backtrace_depth;
 } Exception;
+
+// Takes:
+//      -target_class_file: class to initialize
+// Returns:
+//      -pointer to the frame with the <clinit> method
+//      -NULL if not found
+// Does: 
+//      finds <clinit> and runs it if it's there. Returns
+// 
+Frame* try_prepare_clinit(ClassFile* target_class_file);
 
 // Takes:
 //      - t: thread to step

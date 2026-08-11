@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <math.h>
 
-// MACRO FOR <CLINIT>:
+// for <clinit>s
 #define CHECK_AND_INITIALIZE_CLASS(target_class_file)                           \
     do {                                                                        \
         if ((target_class_file)->init_state == CLASS_UNINITIALIZED) {           \
@@ -23,8 +23,6 @@
             }                                                                   \
         }                                                                       \
     } while (0)
-
-
 
 // for calling and allat
 // parses strings like "(Ljava/lang/String;II)V" and returns 3
@@ -87,7 +85,65 @@ Frame* try_prepare_clinit(ClassFile* target_class_file) {
         return NULL; // abstract/native
     }
 
+    cp_info* class_cp = &target_class_file->constant_pool[target_class_file->this_class];
+    const char* class_name = cpGetUtf8(target_class_file, class_cp->info.class_info.name_index);
+    printLog(INFO, "<clinit> on class %s", class_name);
+
     return createFrame(target_class_file, clinit_code, clinit_method->name_index);
+}
+
+// initializes ALL superclasses.
+// returns 0 if all went well, -1 if not.
+int recursive_try_prepare_clinit(ClassFile* class_file, Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
+    if (class_file->super_class == 0) { // we reached the last class: Object
+        return 0;
+    }
+
+    // get super
+    cp_info* super_entry = &class_file->constant_pool[class_file->super_class];
+    const char* super_name = cpGetUtf8(class_file, super_entry->info.class_info.name_index);
+    ClassFile* super_class_file = get_class_file_symbolic(super_name, ht);
+    if (super_class_file == NULL) {
+        printLog(FATAL, "Could not find class %s", super_name);
+        return -1;
+    }
+
+    // initialize it
+    int super_clinit_status = recursive_try_prepare_clinit(super_class_file, t, e, h, ht);
+
+    // super went well: initialize this class
+    if (super_clinit_status == 0) {
+        // if already <clinit>ed or subclass, we just skip.
+        if (class_file->init_state == CLASS_INITIALIZED ||
+            class_file->init_state == CLASS_INITIALIZING ) return 0;
+
+        class_file->init_state = CLASS_INITIALIZING;
+        Frame* this_clinit = try_prepare_clinit(class_file);
+        // TODO: proper native detection. For now, native <clinit>s don't run
+        if (this_clinit == NULL) {
+            return 0; // not found (no static) or native: done
+        }
+
+        // Now, we bootstrap this_clinit to the current VM stack, and we run it until we return
+        int target_depth = t->frame_depth;
+        pushFrame(t, this_clinit);
+
+        int status = 0;
+        while (status == 0 && target_depth < t->frame_depth) {
+            status = stepThread(t, e, h, ht);
+        } if (status == 1) {
+            printLog(WARNING, "--- EXCEPTION CAUGHT ---");
+            printException(e);
+            return -1;
+        } if (status == -1) {
+            printLog(FATAL, "Something went wrong during recursive <clinit>. Status: %d", status);
+            return -1;
+        } 
+
+        // ran fine
+        class_file->init_state = CLASS_INITIALIZED;
+        return 0;
+    } else return -1;
 }
 
 
@@ -225,7 +281,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         [0xBE] = &&arraylength,   [0xBF] = &&athrow,
 
         [0xC0] = &&checkcast,     [0xC1] = &&instanceof, 
-        [0xC2] = &&nop,           [0xC3] = &&nop, // MONITORENTER / MONITOREXIT (NOT CONCURRENT SO NOPS)
+        [0xC2] = &&pop,           [0xC3] = &&pop, // MONITORENTER / MONITOREXIT (NOT CONCURRENT SO POPS)
         [0xC4] = &&wide,          [0xC5] = &&multianewarray,       
         [0xC6] = &&ifnull,        [0xC7] = &&ifnonnull,
         [0xC8] = &&goto_w,        [0xC9] = &&jsr_w
@@ -796,6 +852,10 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         JavaObject* arr_object = getObject(arr_handle, h);
+
+        if (arr_object == NULL) {
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "AALOAD ON NULL OBJECT ARR (maybe GC swept?)");
+        }
 
         if (arr_object->kind != OBJ_ARRAY || arr_object->as.array.elem_type != ARR_CHAR) {
             printLog(FATAL, "Tried to CALOAD from a non-chararray object");
@@ -2678,7 +2738,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         if (t->current_frame == NULL) {
             return 2;
         }
-
+    
         push(t->current_frame, retval);
         return 0;
     }
@@ -2723,7 +2783,11 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         ClassFile* target_class_file = get_class_file_symbolic(class_name, ht);
 
-        CHECK_AND_INITIALIZE_CLASS(target_class_file);
+        if (target_class_file->init_state == CLASS_UNINITIALIZED)
+            if (recursive_try_prepare_clinit(target_class_file, t, e, h, ht)) {
+                printLog(FATAL, "Failed to <clinit> on %s", class_name);
+                return -1;
+        }
 
         ResolvedStaticField rf;
         if (resolve_static_field(target_class_file, name, descriptor, ht, &rf) != 0) {
@@ -2767,7 +2831,11 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         ClassFile* target_class_file = get_class_file_symbolic(class_name, ht);
 
-        CHECK_AND_INITIALIZE_CLASS(target_class_file);
+        if (target_class_file->init_state == CLASS_UNINITIALIZED)
+            if (recursive_try_prepare_clinit(target_class_file, t, e, h, ht)) {
+                printLog(FATAL, "Failed to <clinit> on %s", class_name);
+                return -1;
+        }
 
         ResolvedStaticField rf;
         if (resolve_static_field(target_class_file, name, descriptor, ht, &rf) != 0) {
@@ -2787,6 +2855,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;  
     }
 
+    //TODO: make getfield/putfield work properly with long/doubles
+
     // b4
     getfield: {
         uint16_t cp_index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
@@ -2800,7 +2870,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         uint32_t obj_handle = (uint32_t)pop(f);
 
         if (obj_handle == 0) {
-            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "tried to access NULL object");
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "GETFIELD tried to access NULL object");
         }
 
         // resolve the object pointer from handle table
@@ -2839,7 +2909,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         // NullPointerException Guard
         // in Java, handle '0' or any invalid index means you are touching a null ref
         if (obj_handle == 0) {
-            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "tried to access NULL object");
+            return raiseException(t, e, h, ht, "java/lang/NullPointerException", "PUTFIELD tried to access NULL object");
         }
 
         // resolve the object pointer from handle table
@@ -2868,7 +2938,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         cp_info* method_ref = &f->clazz->constant_pool[index];
         cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
-    
+
         const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
         const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
 
@@ -2880,16 +2950,20 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         JavaObject* obj = getObject(obj_handle, h);
+
         ClassFile* runtime_class = obj->as.instance.clazz;
+        cp_info* runtime_class_name_info = &runtime_class->constant_pool[runtime_class->this_class];
+        const char* runtime_class_name = cpGetUtf8(runtime_class, runtime_class_name_info->info.class_info.name_index);
 
         ResolvedMethod rm;
         if (resolve_virtual_method(runtime_class, m_name, m_desc, ht, &rm) != 0) {
-            printLog(FATAL, "invokevirtual: %s%s not found on class or superclasses", m_name, m_desc);
-            return -1;
-        }
+            printLog(FATAL, "invokevirtual: For object %s %s.%s not found on class or superclasses",runtime_class_name, m_name, m_desc);
+            raiseException(t, e, h, ht, "VM:MethodNotFound", "Method not found");
+            return 1;
+        }       
 
         method_info* m_inf = rm.method;
-
+        
 
         if (m_inf->access_flags & ACC_NATIVE) {
             cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
@@ -2931,7 +3005,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
-    // b7. PAIN.
+    // b7
     invokespecial: {
         uint16_t index = (f->code[f->pc + 1] << 8) | f->code[f->pc + 2];
         
@@ -2983,6 +3057,29 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             if (target_code != NULL) break;
         }
 
+        if (target_method->access_flags & ACC_NATIVE) {
+            printLog(WARNING, "NATIVE SPECIAL");
+        }
+
+        if (target_method->access_flags & ACC_NATIVE) {
+            cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
+            const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
+
+            int native_status = runNative(target_class_name, m_name, m_desc, t, h, ht);
+
+            if (native_status == 0) {
+                f->pc += 3;
+                return 0;
+            } else if (native_status == -1) {
+                printLog(FATAL, "invokespecial: native method %s %s.%s could not be hooked: not in table", target_class_name, m_name, m_desc);
+                raiseException(t, e, h, ht, "java/lang/UnsatisfiedLinkError", "native method not found");
+                return 1;
+            } else {
+                printLog(FATAL, "invokespecial: native method %s %s.%s returned error code %d", target_class_name, m_name, m_desc, native_status);
+            }
+            return -1; 
+        }
+
         if (target_code == NULL) {
             printLog(FATAL, "Method %s%s has no Code attribute", m_name, m_desc);
             return -1;
@@ -3031,20 +3128,30 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             return -1; // loader failed, halt
         }
 
-        CHECK_AND_INITIALIZE_CLASS(target_class_file);
-
-        // Search the TARGET class for this method
-        method_info* target_method = NULL;
-        for (int i = 0; i < target_class_file->methods_count; i++) {
-            const char* check_name = cpGetUtf8(target_class_file, target_class_file->methods[i].name_index);
-            const char* check_desc = cpGetUtf8(target_class_file, target_class_file->methods[i].descriptor_index);
-            
-            if (strcmp(m_name, check_name) == 0 && strcmp(m_desc, check_desc) == 0) {
-                target_method = &target_class_file->methods[i];
-                break;
-            }
+        if (target_class_file->init_state == CLASS_UNINITIALIZED)
+            if (recursive_try_prepare_clinit(target_class_file, t, e, h, ht)) {
+                printLog(FATAL, "Failed to <clinit> on %s", target_class_name);
+                return -1;
         }
 
+        // Search the TARGET class for this method
+        ResolvedMethod rm;
+        if (resolve_virtual_method(target_class_file, m_name, m_desc, ht, &rm) != 0) {
+            printLog(FATAL, "invokeinterface: %s%s not found on class or superclasses", m_name, m_desc);
+            return -1;
+        }
+
+
+        const char* resolved_name = cpGetUtf8(rm.class_file, rm.method->name_index);
+        const char* resolved_desc = cpGetUtf8(rm.class_file, rm.method->descriptor_index);
+
+        ClassFile* runtime_class = rm.class_file;
+        cp_info* runtime_class_name_info = &runtime_class->constant_pool[runtime_class->this_class];
+        const char* runtime_class_name = cpGetUtf8(runtime_class, runtime_class_name_info->info.class_info.name_index);
+
+        printLog(VERBOSE, "INVOKESTATIC: call site wants %s::%s%s -> resolved to %s::%s%s", target_class_name, m_name, m_desc,  runtime_class_name, resolved_name, resolved_desc);
+
+        method_info* target_method = rm.method;
         if (target_method == NULL) {
             printLog(FATAL, "Could not find static method %s%s in class %s", m_name, m_desc, target_class_name);
             return -1;
@@ -3058,7 +3165,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
                 return 0;
             } else if (native_status == -1) {
                 printLog(FATAL, "invokestatic: native method %s %s.%s could not be hooked: not in table", target_class_name, m_name, m_desc);
-                return raiseException(t, e, h, ht, "java/lang/UnsatisfiedLinkError", "native method not found");
+                raiseException(t, e, h, ht, "java/lang/UnsatisfiedLinkError", "native method not found");
+                return 1;
             } else {
                 printLog(FATAL, "invokestatic: native method %s %s.%s returned error code %d", target_class_name, m_name, m_desc, native_status);
                 return -1; 
@@ -3066,13 +3174,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         // find the Code Attribute within the target class attributes
-        code_attribute* target_code = NULL;
-        for (int i = 0; i < target_method->attributes_count; i++) {
-            target_code = parseCodeAttribute(target_class_file, &target_method->attributes[i]);
-            if (target_code != NULL) {
-                break; // found
-            }
-        }
+        code_attribute* target_code = rm.code;
 
         if (target_code == NULL) {
             printLog(FATAL, "code_attribute in INVOKESTATIC was null for %s%s", m_name, m_desc);
@@ -3080,7 +3182,8 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         // create new frame executing inside the target class context
-        Frame* new_frame = createFrame(target_class_file, target_code, target_method->name_index);
+        Frame* new_frame = createFrame(rm.class_file, target_code, target_method->name_index);
+
         int num_args = count_arguments(m_desc);
         
         // pop them in reverse order (top of stack is the LAST argument)
@@ -3193,7 +3296,11 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             return -1;
         }
 
-        CHECK_AND_INITIALIZE_CLASS(class_to_instantiate);
+        if (class_to_instantiate->init_state == CLASS_UNINITIALIZED)
+            if (recursive_try_prepare_clinit(class_to_instantiate, t, e, h, ht)) {
+                printLog(FATAL, "Failed to <clinit> on %s", target_class_name);
+                return -1;
+        }
 
         uint32_t handle = allocateObject(class_to_instantiate, h, t, ht);
 
@@ -3234,6 +3341,17 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     arraylength: {
         uint32_t handle = pop(f);
         JavaObject* arr = getObject(handle, h);
+
+        if (arr == NULL) {
+            raiseException(t, e, h, ht, "java/lang/NullPointerException", "Tried to ARRAYLENGTH null");
+            return 1;
+        }
+
+        if (arr->kind != OBJ_ARRAY) {
+            printLog(FATAL, "ARRAYLENGTH: Tried to use regular object as array");
+            raiseException(t, e, h, ht, "CappuccinoVMException", "Showing backtrace...");
+            return 1;
+        }
 
         int32_t len = arr->as.array.length;
         push(f, len);
@@ -3278,8 +3396,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         
         if (object->kind == OBJ_ARRAY) {
             // TODO: proper array type checking
-            // for now this is fine
-            push(f, 1);
+            push(f, object_handle);
             f->pc += 3;
             return 0;
         } else {
@@ -3477,6 +3594,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
     unimplemented:
         printLog(FATAL, "Unimplemented opcode 0x%02X at PC %d", op, f->pc);
+        raiseException(t, e, h, ht, "CappuccinoVMException", "Opcode not implemented");
         return -1; // Halt execution
 }
 

@@ -6,9 +6,10 @@
 #define CAPPUCCINOVM_DEBUG_H
 
 typedef enum {
-    INFO = 0,
-    WARNING = 1,
-    FATAL = 2,
+    VERBOSE = 0,
+    INFO = 1,
+    WARNING = 2,
+    FATAL = 3,
 } errorLevel_t;
 
 void printLog(errorLevel_t level, const char *format, ...);

@@ -91,14 +91,15 @@ int show_stack_fn(int argc, char** argv, int current_index, cli_options* opt) {
 
 int log_fn(int argc, char** argv, int current_index, cli_options* opt) {
     if (argc <= current_index + 1) {
-        printf("-l / --log: argument required. Use [INFO | WARNING | FATAL]\n");
+        printf("-l / --log: argument required. Use [VERBOSE | INFO | WARNING | FATAL]\n");
         return -1;
     }
     if (strcmp(argv[current_index + 1], "INFO") == 0) opt->loglevel = INFO;
     else if (strcmp(argv[current_index + 1], "WARNING") == 0) opt->loglevel = WARNING;
     else if (strcmp(argv[current_index + 1], "FATAL") == 0) opt->loglevel = FATAL;
+    else if (strcmp(argv[current_index + 1], "VERBOSE") == 0) opt->loglevel = VERBOSE;
     else {
-        printf("-l / --log : unrecognized option. Use [INFO | WARNING | FATAL]\n");
+        printf("-l / --log : unrecognized option. Use [VERBOSE | INFO | WARNING | FATAL]\n");
         return -1;
     }
     return 0;
@@ -113,9 +114,8 @@ void showUsage(char** argv) {
     printf("USAGE: %s path/to/your/file.class [options]\n"
            "OPTIONS:\n"
            "\t-h         / --help        : show this message\n"
-           "\t-v         / --verbose     : more printing\n"
            "\t-d         / --dump        : show the parsed .class file contents and exit\n"
            "\t-s         / --show-stack  : prints the stack info on every step\n"
-           "\t-l <level> / --log <level> : choose logs printed. level = [INFO | WARNING | FATAL]. default: FATAL",
+           "\t-l <level> / --log <level> : choose logs printed. level = [VERBOSE | INFO | WARNING | FATAL]. default: FATAL",
             argv[0]);
 }

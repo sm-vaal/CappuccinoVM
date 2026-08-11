@@ -573,6 +573,7 @@ int resolve_static_field(ClassFile* start, const char* name, const char* desc,
         cp_info* super_entry = &current->constant_pool[current->super_class];
         const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
         current = get_class_file_symbolic(super_name, ht);
+        printLog(INFO, "SUPER: %s init? %d", super_name, current->init_state);
         if (current == NULL) return -1; // super class failed to load
     }
 
@@ -667,4 +668,16 @@ code_attribute* getCodeAttribute(const ClassFile* cf, const method_info* method)
         }
     }
     return NULL;
+}
+
+int32_t findObjectField(ClassFile* cf, const char* field_name) {
+    for (int i = 0; i < cf->fields_count; i++) {
+        if (cf->fields[i].access_flags & ACC_STATIC) continue;
+        const char* name = cpGetUtf8(cf, cf->fields[i].name_index);
+        if (strcmp(name, field_name) == 0) return i;
+    }
+
+    // TODO: add the class name. useful
+    printLog(FATAL, "Could not find %s field in class", field_name);
+    return -1;
 }

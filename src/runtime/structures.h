@@ -88,6 +88,11 @@ Frame* popFrame(Thread* thread);
 void printThread(const Thread* t);
 
 
+// Does:
+//      prints thread info for debugging (just the top)
+void printThreadShort(const Thread* t);
+
+
 
 // #########################
 // ### BASIC STACK STUFF ###

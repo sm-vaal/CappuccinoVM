@@ -17,6 +17,11 @@ void printLog(errorLevel_t level, const char *format, ...) {
     char strBuf[20] = "[LOG ";
 
     switch (level) {
+        case VERBOSE:{
+            strcat(strBuf, "VERBOSE] ");
+            break;
+        }
+
         case INFO: {
             strcat(strBuf, "INFO] ");
             break;

@@ -146,3 +146,42 @@ void printThread(const Thread* t) {
     }
     printf("=================================\n");
 }
+
+void printThreadShort(const Thread* t) {
+     if (t == NULL || t->current_frame == NULL) {
+        printf("\n=== THREAD STATE: [EMPTY] ===\n");
+        return;
+    }
+
+    printf("\n=== THREAD STATE (Depth: %d) ===\n", t->frame_depth);
+    
+    Frame* f = t->current_frame;
+    int depth = t->frame_depth;
+    printf("  [Frame %d] PC: %04d / %04d", depth, f->pc, f->code_length);
+    
+    if (f->pc < f->code_length) {
+        printf(" | Next Opcode: 0x%02X\n", f->code[f->pc]);
+    } else {
+        printf(" | (End of Code)\n");
+    }
+
+    // print Operand Stack (up to stack_pointer)
+    printf("    Operand Stack (SP: %d): [", f->stack_pointer);
+    for (int i = 0; i < f->stack_pointer; i++) {
+        printf("%d", f->operand_stack[i]);
+        if (i < f->stack_pointer - 1) printf(", ");
+    }
+    printf("]\n");
+
+    // print Local Variables (up to max_locals)
+    printf("    Local Variables:        [");
+    for (int i = 0; i < f->max_locals; i++) {
+        printf("%d", f->local_variables[i]);
+        if (i < f->max_locals - 1) printf(", ");
+    }
+    printf("]\n");
+
+    f = f->prev;
+    depth--;
+    printf("=================================\n");
+}

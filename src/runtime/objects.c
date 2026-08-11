@@ -1,7 +1,8 @@
 #include "objects.h"
-#include <stdlib.h>
+#include "vm.h"
 #include "../log.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 
@@ -202,10 +203,6 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
     uint32_t array_handle = allocateArray(h, t, ARR_CHAR, length, ht);
     JavaObject* array_obj = getObject(array_handle, h);
     
-    /*
-    memcpy(array_obj->as.array.data, utf8_bytes, length); // or decode, ASCII fast path fine for now
-    */
-
     // cast the raw void* data to a 16-bit integer pointer
     uint16_t* java_chars = (uint16_t*) array_obj->as.array.data;
     
@@ -223,6 +220,8 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
     str_obj->as.instance.fields[cached_layout.value_slot]  = array_handle;
     str_obj->as.instance.fields[cached_layout.count_slot]  = length;
     str_obj->as.instance.fields[cached_layout.offset_slot] = 0;
+
+    printLog(VERBOSE, "String created: %s", utf8_bytes);
 
     return str_handle;
 }
@@ -339,35 +338,56 @@ int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
     return -1;
 }
 
+// Helper for interface instanceof
+static int interface_matches(ClassFile* iface, const char* target_name, ClassFileHashTable* ht) {
+    cp_info* class_entry = &iface->constant_pool[iface->this_class];
+    const char* iface_name = cpGetUtf8(iface, class_entry->info.class_info.name_index);
+    if (strcmp(iface_name, target_name) == 0) {
+        return 1;
+    }
+    for (int i = 0; i < iface->interfaces_count; i++) {
+        cp_info* super_iface_entry = &iface->constant_pool[iface->interfaces[i]];
+        const char* super_iface_name = cpGetUtf8(iface, super_iface_entry->info.class_info.name_index);
+        ClassFile* super_iface = get_class_file_symbolic(super_iface_name, ht);
+        if (super_iface != NULL && interface_matches(super_iface, target_name, ht)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHashTable* ht) {
     ClassFile* current = source;
 
     while (current != NULL) {
-        // current class's name from its own constant pool
         cp_info* class_entry = &current->constant_pool[current->this_class];
         const char* current_name = cpGetUtf8(current, class_entry->info.class_info.name_index);
 
-        // exact match
         if (strcmp(current_name, target_class_name) == 0) {
             return 1;
         }
 
-        // if we hit java/lang/Object and haven't matched, we can't go higher
+        // check every interface this class implements, and anything those interfaces extend
+        for (int i = 0; i < current->interfaces_count; i++) {
+            cp_info* iface_entry = &current->constant_pool[current->interfaces[i]];
+            const char* iface_name = cpGetUtf8(current, iface_entry->info.class_info.name_index);
+            ClassFile* iface = get_class_file_symbolic(iface_name, ht);
+            if (iface != NULL && interface_matches(iface, target_class_name, ht)) {
+                return 1;
+            }
+        }
+
         if (current->super_class == 0) {
             break;
         }
 
-        // move up to the parent class
         cp_info* super_entry = &current->constant_pool[current->super_class];
         const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
-        
         current = get_class_file_symbolic(super_name, ht);
     }
 
-    // no match
     return 0;
 }
-
 // Recursive multidimensional array builder
 uint32_t build_multi_array(Heap* h, Thread* t, ClassFileHashTable* ht, 
                            int32_t* counts, int current_dim, int total_dims, 
