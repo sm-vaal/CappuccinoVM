@@ -10,11 +10,19 @@
 #include "runtime/objects.h"
 
 
-
 int main(int argc, char** argv) {
 
     cli_options opt = parseOptions(argc, argv);
     setLog(opt.loglevel);
+
+    if (opt.class_file == NULL) {
+        printf(".class file not specified\n");
+    }
+    // TODO: for now I just warn the user. Should implement a proper GC supress later
+    if (opt.gc_threshold < 4170) {
+        printLog(WARNING, "GC threshold was under 4170. You need that many objects without ANY GC \n"
+                          "for proper java/lang/System boot. Be warned, stuff WILL break if you use it.");
+    }
 
     ClassFile* cf = parseClassFile(opt.class_file);
 
@@ -38,7 +46,7 @@ int main(int argc, char** argv) {
     // load entry point
     code_attribute* entry_point = getCodeAttribute(cf, main_method);
     if (entry_point == NULL) {
-        printLog(FATAL, "Method main() has no Code attribute!");
+        printLog(FATAL, "Method main() has no Code attribute");
         freeClassFile(cf);
         return 1;
     }
@@ -63,14 +71,14 @@ int main(int argc, char** argv) {
     };
 
     // third, allocate heap
-    Heap* heap = allocateHeap(10000, 9000); // TODO: READ FROM A FILE / COMMAND LINE
+    Heap* heap = allocateHeap(opt.max_heap_objects, opt.gc_threshold);
 
     // fourth, allocate dictionary for loaded classes
     ClassFileHashTable* dict = create_hash_table(32768); // TODO: READ FROM A FILE / COMMAND LINE
 
     int status = 0;
     while (status == 0) {
-        // if (opt.show_stack) printThread(main_thread);
+        // if (opt.show_stack) printThread(main_thread); // not great for larger programs
         if (opt.show_stack) printThreadShort(main_thread);
         status = stepThread(main_thread, &main_thread_exception, heap, dict);
     }
@@ -86,15 +94,13 @@ int main(int argc, char** argv) {
 
     // for now, a bit of a workaround to force a final GC on exit
     // I create an empty dictionary so that the GC frees EVERYTHING
-    free_hash_table(dict);
-    dict = create_hash_table(8);
+    // in every static class member
     garbageCollection(heap, main_thread, dict);
 
+    free_hash_table(dict);
     freeThread(main_thread);
     freeClassFile(cf);
     freeHeap(heap);
-    
-    free_hash_table(dict);
     free(stack_trace);
 
     cf = NULL;

@@ -566,6 +566,6 @@ int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
         }
     }
     
-    printLog(INFO, "GC Sweep complete. Freed %d objects.", freed_count);
+    printLog(INFO, "GC Sweep complete. Freed %d objects", freed_count);
 
 }

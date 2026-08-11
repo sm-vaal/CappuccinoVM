@@ -3058,10 +3058,6 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         if (target_method->access_flags & ACC_NATIVE) {
-            printLog(WARNING, "NATIVE SPECIAL");
-        }
-
-        if (target_method->access_flags & ACC_NATIVE) {
             cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
             const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
 
