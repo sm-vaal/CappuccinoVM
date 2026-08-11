@@ -27,9 +27,7 @@
     	attribute_info attributes[attributes_count];
     }
 
-    u2, u4... mean unsigned 2 and 4 BYTE integers.
-
-    not THAT hard to parse
+    u2, u4 mean unsigned 2 and 4 BYTE integers.
 */
 
 
@@ -115,9 +113,8 @@ typedef struct {
 } CONSTANT_Utf8_info;
 
 typedef struct {
-    uint8_t tag; // one of the cp_tag values above. For the unusable "phantom"
-                 // slot that follows a Long/Double entry, tag is set to 0,
-                 // which is not a valid JVM tag.
+    uint8_t tag; // one of the cp_tag values above. For the unusable slot that follows 
+                 // a Long/Double entry, tag is set to 0, which is not a valid JVM tag.
     union {
         CONSTANT_Class_info        class_info;
         CONSTANT_Ref_info          ref_info; // Fieldref / Methodref / InterfaceMethodref
@@ -159,8 +156,8 @@ typedef enum {
     CLASS_INITIALIZED    // <clinit> done
 } ClassInitState;
 
+// PARSED CLASSFILE AND STORAGE FOR STATICS
 typedef struct ClassFile {
-    // PARSED CLASSFILE
     uint32_t magic;
     uint16_t minor_version;
     uint16_t major_version;
@@ -190,7 +187,7 @@ typedef struct ClassFile {
 
 
 // ##########################
-// ###  CODE ATTRIBUTE    ###
+// ###   CODE ATTRIBUTE   ###
 // ##########################
 
 typedef struct {
@@ -214,6 +211,7 @@ typedef struct {
     uint16_t attributes_count;
     attribute_info* attributes; 
 } code_attribute;
+
 
 // NOT ACTUALLY PART OF THE CLASSFILES!!!
 // used to walk inheritance through static fields
@@ -241,7 +239,7 @@ ClassFile* parseClassFile(const char* path);
 //      -ht: hash table
 // Returns:
 //      the pointer to the allocated classfile
-ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable* ht);
+ClassFile* getClassFileSymbolic(const char* symbolic_name, ClassFileHashTable* ht);
 
 
 // Takes:
@@ -251,7 +249,7 @@ ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable
 //      A newly allocated string containing the full OS path.
 //      (e.g., "./classes/java/lang/Math.class")
 //      YOU MUST FREE THIS STRING AFTER FOPEN!
-char* resolve_symbolic_class_path(const char* base_path, const char* class_name);
+char* resolveSymbolicClassPath(const char* base_path, const char* class_name);
 
 
 // Takes: 
@@ -317,14 +315,15 @@ void printCodeAttribute(const code_attribute* code_attr);
 //      -1 if not (any error)
 // Does:
 //      walks the superclasses until the field is found
-int resolve_static_field(ClassFile* start, const char* name, const char* desc,
+int resolveStaticField(ClassFile* start, const char* name, const char* desc,
                           ClassFileHashTable* ht, ResolvedStaticField* out);
 
 
 // Takes:
 //      - cf: class file to search in
 // Returns: 
-//      pointer to the main method, NULL if not found
+//      pointer to the main method, NULL if not found.
+//      Used in main() to find the entry point of the class
 method_info* findMainMethod(const ClassFile* cf);
 
 

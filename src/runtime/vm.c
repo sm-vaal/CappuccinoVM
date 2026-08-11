@@ -14,7 +14,7 @@
     do {                                                                        \
         if ((target_class_file)->init_state == CLASS_UNINITIALIZED) {           \
             (target_class_file)->init_state = CLASS_INITIALIZING;               \
-            Frame* clinit_frame = try_prepare_clinit(target_class_file);        \
+            Frame* clinit_frame = tryPrepareClinit(target_class_file);        \
             if (clinit_frame != NULL) {                                         \
                 pushFrame(t, clinit_frame);                                     \
                 return 0;                                                       \
@@ -26,7 +26,7 @@
 
 // for calling and allat
 // parses strings like "(Ljava/lang/String;II)V" and returns 3
-int count_arguments(const char* descriptor) {
+int countArguments(const char* descriptor) {
     if (descriptor == NULL || descriptor[0] != '(') return 0;
 
     int count = 0;
@@ -53,7 +53,7 @@ int count_arguments(const char* descriptor) {
 
 // finds <clinit> in target_class_file and prepares an execution frame if present.
 // returns a new Frame* if <clinit> is found and has bytecode, otherwise NULL.
-Frame* try_prepare_clinit(ClassFile* target_class_file) {
+Frame* tryPrepareClinit(ClassFile* target_class_file) {
     method_info* clinit_method = NULL;
 
     // look for the <clinit> method signature
@@ -94,7 +94,7 @@ Frame* try_prepare_clinit(ClassFile* target_class_file) {
 
 // initializes ALL superclasses.
 // returns 0 if all went well, -1 if not.
-int recursive_try_prepare_clinit(ClassFile* class_file, Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
+int recursiveTryPrepareClinit(ClassFile* class_file, Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
     if (class_file->super_class == 0) { // we reached the last class: Object
         return 0;
     }
@@ -102,14 +102,14 @@ int recursive_try_prepare_clinit(ClassFile* class_file, Thread* t, Exception* e,
     // get super
     cp_info* super_entry = &class_file->constant_pool[class_file->super_class];
     const char* super_name = cpGetUtf8(class_file, super_entry->info.class_info.name_index);
-    ClassFile* super_class_file = get_class_file_symbolic(super_name, ht);
+    ClassFile* super_class_file = getClassFileSymbolic(super_name, ht);
     if (super_class_file == NULL) {
         printLog(FATAL, "Could not find class %s", super_name);
         return -1;
     }
 
     // initialize it
-    int super_clinit_status = recursive_try_prepare_clinit(super_class_file, t, e, h, ht);
+    int super_clinit_status = recursiveTryPrepareClinit(super_class_file, t, e, h, ht);
 
     // super went well: initialize this class
     if (super_clinit_status == 0) {
@@ -118,7 +118,7 @@ int recursive_try_prepare_clinit(ClassFile* class_file, Thread* t, Exception* e,
             class_file->init_state == CLASS_INITIALIZING ) return 0;
 
         class_file->init_state = CLASS_INITIALIZING;
-        Frame* this_clinit = try_prepare_clinit(class_file);
+        Frame* this_clinit = tryPrepareClinit(class_file);
         // TODO: proper native detection. For now, native <clinit>s don't run
         if (this_clinit == NULL) {
             return 0; // not found (no static) or native: done
@@ -440,22 +440,36 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         
         cp_info* entry = &f->clazz->constant_pool[index];
 
-        if (entry->tag == CONSTANT_Integer) {
-            push(f, entry->info.integer_info.bytes);
-        } 
-        else if (entry->tag == CONSTANT_Float) {
-            push(f, entry->info.float_info.bytes);
-        } 
-        else if (entry->tag == CONSTANT_String) {
-            const char* str_val = cpGetUtf8(f->clazz, entry->info.string_info.string_index);
-
-            uint32_t str_handle = createStringObject(str_val, strlen(str_val), h, t, ht);
-
-            push(f, str_handle);
-        } 
-
-        else {
-            printLog(FATAL, "ldc: Unsupported constant pool tag %d", entry->tag);
+        switch (entry->tag) {
+            case CONSTANT_Integer:
+                push(f, entry->info.integer_info.bytes);
+                break;
+            case CONSTANT_Float:
+                push(f, entry->info.float_info.bytes);
+                break;
+            case CONSTANT_String:
+                const char* str_val = cpGetUtf8(f->clazz, entry->info.string_info.string_index);
+                uint32_t str_handle = createStringObject(str_val, strlen(str_val), h, t, ht);
+                push(f, str_handle);
+                break;
+            case CONSTANT_InterfaceMethodref:
+            case CONSTANT_Class:
+                const char* symb_class_name = NULL;
+                if (entry->tag = CONSTANT_Class) symb_class_name = cpGetUtf8(f->clazz, entry->info.class_info.name_index);
+                else symb_class_name = cpGetUtf8(f->clazz, entry->info.ref_info.class_index);
+                ClassFile* class_cf = getClassFileSymbolic("java/lang/Class", ht);
+                uint32_t class_obj_handle = allocateObject(class_cf, h, t, ht);
+                JavaObject* class_obj = getObject(class_obj_handle, h);
+                int32_t vmdata_index = findObjectField(class_cf, "vmdata");
+                if (vmdata_index == -1) {
+                    printLog(FATAL, "VMDATA not found in Class class");
+                    return -1;
+                }
+                class_obj->as.instance.fields[vmdata_index] = createStringObject(symb_class_name, strlen(symb_class_name), h, t, ht);
+                push(t->current_frame, class_obj_handle);
+                break;
+            default:
+                printLog(FATAL, "ldc: Unsupported constant pool tag %d", entry->tag);
             return -1;
         }
 
@@ -469,22 +483,36 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         
         cp_info* entry = &f->clazz->constant_pool[index];
 
-        if (entry->tag == CONSTANT_Integer) {
-            push(f, entry->info.integer_info.bytes);
-        } 
-        else if (entry->tag == CONSTANT_Float) {
-            push(f, entry->info.float_info.bytes);
-        } 
-        else if (entry->tag == CONSTANT_String) {
-            const char* str_val = cpGetUtf8(f->clazz, entry->info.string_info.string_index);
-
-            uint32_t str_handle = createStringObject(str_val, strlen(str_val), h, t, ht);
-
-            push(f, str_handle);
-        } 
-
-        else {
-            printLog(FATAL, "ldc_w: Unsupported constant pool tag %d", entry->tag);
+        switch (entry->tag) {
+            case CONSTANT_Integer:
+                push(f, entry->info.integer_info.bytes);
+                break;
+            case CONSTANT_Float:
+                push(f, entry->info.float_info.bytes);
+                break;
+            case CONSTANT_String:
+                const char* str_val = cpGetUtf8(f->clazz, entry->info.string_info.string_index);
+                uint32_t str_handle = createStringObject(str_val, strlen(str_val), h, t, ht);
+                push(f, str_handle);
+                break;
+            case CONSTANT_InterfaceMethodref:
+            case CONSTANT_Class:
+                const char* symb_class_name = NULL;
+                if (entry->tag = CONSTANT_Class) symb_class_name = cpGetUtf8(f->clazz, entry->info.class_info.name_index);
+                else symb_class_name = cpGetUtf8(f->clazz, entry->info.ref_info.class_index);
+                ClassFile* class_cf = getClassFileSymbolic("java/lang/Class", ht);
+                uint32_t class_obj_handle = allocateObject(class_cf, h, t, ht);
+                JavaObject* class_obj = getObject(class_obj_handle, h);
+                int32_t vmdata_index = findObjectField(class_cf, "vmdata");
+                if (vmdata_index == -1) {
+                    printLog(FATAL, "VMDATA not found in Class class");
+                    return -1;
+                }
+                class_obj->as.instance.fields[vmdata_index] = createStringObject(symb_class_name, strlen(symb_class_name), h, t, ht);
+                push(t->current_frame, class_obj_handle);
+                break;
+            default:
+                printLog(FATAL, "ldc: Unsupported constant pool tag %d", entry->tag);
             return -1;
         }
 
@@ -2781,16 +2809,16 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         const char* name = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.name_index);
         const char* descriptor = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.descriptor_index);
 
-        ClassFile* target_class_file = get_class_file_symbolic(class_name, ht);
+        ClassFile* target_class_file = getClassFileSymbolic(class_name, ht);
 
         if (target_class_file->init_state == CLASS_UNINITIALIZED)
-            if (recursive_try_prepare_clinit(target_class_file, t, e, h, ht)) {
+            if (recursiveTryPrepareClinit(target_class_file, t, e, h, ht)) {
                 printLog(FATAL, "Failed to <clinit> on %s", class_name);
                 return -1;
         }
 
         ResolvedStaticField rf;
-        if (resolve_static_field(target_class_file, name, descriptor, ht, &rf) != 0) {
+        if (resolveStaticField(target_class_file, name, descriptor, ht, &rf) != 0) {
             printLog(FATAL, "GETSTATIC: field %s%s not found in %s or superclasses", name, descriptor, class_name);
             return -1;
         }
@@ -2829,16 +2857,16 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         const char* name = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.name_index);
         const char* descriptor = cpGetUtf8(f->clazz, name_type_cp->info.name_and_type_info.descriptor_index);
 
-        ClassFile* target_class_file = get_class_file_symbolic(class_name, ht);
+        ClassFile* target_class_file = getClassFileSymbolic(class_name, ht);
 
         if (target_class_file->init_state == CLASS_UNINITIALIZED)
-            if (recursive_try_prepare_clinit(target_class_file, t, e, h, ht)) {
+            if (recursiveTryPrepareClinit(target_class_file, t, e, h, ht)) {
                 printLog(FATAL, "Failed to <clinit> on %s", class_name);
                 return -1;
         }
 
         ResolvedStaticField rf;
-        if (resolve_static_field(target_class_file, name, descriptor, ht, &rf) != 0) {
+        if (resolveStaticField(target_class_file, name, descriptor, ht, &rf) != 0) {
             printLog(FATAL, "PUTSTATIC: field %s%s not found in %s or superclasses", name, descriptor, class_name);
             return -1;
         }
@@ -2882,7 +2910,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         // find the field index offset inside the object's class metadata
         ResolvedInstanceField rf;
-        if (resolve_instance_field(obj->as.instance.clazz, f_name, f_desc, ht, &rf) != 0) {
+        if (resolveInstanceField(obj->as.instance.clazz, f_name, f_desc, ht, &rf) != 0) {
             return raiseException(t, e, h, ht, "java/lang/NoSuchFieldError", "Field not found in class");
         }
 
@@ -2921,7 +2949,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         // find the field index offset inside the object's class metadata
         ResolvedInstanceField rf;
-        if (resolve_instance_field(obj->as.instance.clazz, f_name, f_desc, ht, &rf) != 0) {
+        if (resolveInstanceField(obj->as.instance.clazz, f_name, f_desc, ht, &rf) != 0) {
             return raiseException(t, e, h, ht, "java/lang/NoSuchFieldError", "Field not found in class");
         }
 
@@ -2942,7 +2970,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
         const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
 
-        int num_args = count_arguments(m_desc);
+        int num_args = countArguments(m_desc);
         uint32_t obj_handle = (uint32_t)f->operand_stack[f->stack_pointer - 1 - num_args]; // peek, not pop
 
         if (obj_handle == 0) {
@@ -2950,13 +2978,18 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         JavaObject* obj = getObject(obj_handle, h);
-
-        ClassFile* runtime_class = obj->as.instance.clazz;
+        ClassFile* runtime_class = NULL;
+        if (obj->kind == OBJ_ARRAY) {
+            runtime_class = getClassFileSymbolic("java/lang/Object", ht);
+        } else {
+            runtime_class = obj->as.instance.clazz;
+        }
+        
         cp_info* runtime_class_name_info = &runtime_class->constant_pool[runtime_class->this_class];
         const char* runtime_class_name = cpGetUtf8(runtime_class, runtime_class_name_info->info.class_info.name_index);
 
         ResolvedMethod rm;
-        if (resolve_virtual_method(runtime_class, m_name, m_desc, ht, &rm) != 0) {
+        if (resolveVirtualMethod(runtime_class, m_name, m_desc, ht, &rm) != 0) {
             printLog(FATAL, "invokevirtual: For object %s %s.%s not found on class or superclasses",runtime_class_name, m_name, m_desc);
             raiseException(t, e, h, ht, "VM:MethodNotFound", "Method not found");
             return 1;
@@ -3027,7 +3060,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             return 0; 
         }
 
-        ClassFile* target_class_file = get_class_file_symbolic(target_class_name, ht);
+        ClassFile* target_class_file = getClassFileSymbolic(target_class_name, ht);
 
         if (target_class_file == NULL) {
             return -1; // Halt if class loading failed
@@ -3083,7 +3116,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
 
         // create new frame  in the context of target_class_file
         Frame* new_frame = createFrame(target_class_file, target_code, target_method->name_index);
-        int num_args = count_arguments(m_desc);
+        int num_args = countArguments(m_desc);
         
         // Transfer arguments PLUS the 'this' object handle
         for (int i = num_args; i >= 0; i--) {
@@ -3118,21 +3151,21 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
         const char* target_class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
 
-        ClassFile* target_class_file = get_class_file_symbolic(target_class_name, ht);
+        ClassFile* target_class_file = getClassFileSymbolic(target_class_name, ht);
         if (target_class_file == NULL) {
             printLog(FATAL, "INVOKESTATIC Target class could not be loaded");
             return -1; // loader failed, halt
         }
 
         if (target_class_file->init_state == CLASS_UNINITIALIZED)
-            if (recursive_try_prepare_clinit(target_class_file, t, e, h, ht)) {
+            if (recursiveTryPrepareClinit(target_class_file, t, e, h, ht)) {
                 printLog(FATAL, "Failed to <clinit> on %s", target_class_name);
                 return -1;
         }
 
         // Search the TARGET class for this method
         ResolvedMethod rm;
-        if (resolve_virtual_method(target_class_file, m_name, m_desc, ht, &rm) != 0) {
+        if (resolveVirtualMethod(target_class_file, m_name, m_desc, ht, &rm) != 0) {
             printLog(FATAL, "invokeinterface: %s%s not found on class or superclasses", m_name, m_desc);
             return -1;
         }
@@ -3180,7 +3213,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         // create new frame executing inside the target class context
         Frame* new_frame = createFrame(rm.class_file, target_code, target_method->name_index);
 
-        int num_args = count_arguments(m_desc);
+        int num_args = countArguments(m_desc);
         
         // pop them in reverse order (top of stack is the LAST argument)
         for (int i = num_args - 1; i >= 0; i--) {
@@ -3211,7 +3244,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         const char* m_name = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.name_index);
         const char* m_desc = cpGetUtf8(f->clazz, name_and_type->info.name_and_type_info.descriptor_index);
 
-        int num_args = count_arguments(m_desc);
+        int num_args = countArguments(m_desc);
         uint32_t obj_handle = (uint32_t)f->operand_stack[f->stack_pointer - 1 - num_args]; // peek, not pop
 
         if (obj_handle == 0) {
@@ -3222,7 +3255,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         ClassFile* runtime_class = obj->as.instance.clazz;
 
         ResolvedMethod rm;
-        if (resolve_virtual_method(runtime_class, m_name, m_desc, ht, &rm) != 0) {
+        if (resolveVirtualMethod(runtime_class, m_name, m_desc, ht, &rm) != 0) {
             printLog(FATAL, "invokeinterface: %s%s not found on class or superclasses", m_name, m_desc);
             return -1;
         }
@@ -3286,14 +3319,14 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         }
 
         cp_info* this_class_entry = &f->clazz->constant_pool[f->clazz->this_class];
-        ClassFile* class_to_instantiate = get_class_file_symbolic(target_class_name, ht);
+        ClassFile* class_to_instantiate = getClassFileSymbolic(target_class_name, ht);
         if (class_to_instantiate == NULL) {
             printLog(FATAL, "Could not find class to instantiate in new");
             return -1;
         }
 
         if (class_to_instantiate->init_state == CLASS_UNINITIALIZED)
-            if (recursive_try_prepare_clinit(class_to_instantiate, t, e, h, ht)) {
+            if (recursiveTryPrepareClinit(class_to_instantiate, t, e, h, ht)) {
                 printLog(FATAL, "Failed to <clinit> on %s", target_class_name);
                 return -1;
         }
@@ -3396,7 +3429,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             f->pc += 3;
             return 0;
         } else {
-            if (is_instance_of(object->as.instance.clazz, target_class, ht)) {
+            if (isInstanceOf(object->as.instance.clazz, target_class, ht)) {
                 f->pc += 3;
                 push(f, object_handle);
                 return 0;
@@ -3436,7 +3469,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             // for now this is fine
             push(f, 1);
         } else {
-            push(f, is_instance_of(object->as.instance.clazz, target_class, ht));
+            push(f, isInstanceOf(object->as.instance.clazz, target_class, ht));
         }
 
         f->pc += 3;
@@ -3517,7 +3550,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
         cp_info* class_entry = &f->clazz->constant_pool[cp_index];
         const char* descriptor = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
 
-        uint8_t innermost_type = parse_array_type(descriptor);
+        uint8_t innermost_type = parseArrayType(descriptor);
 
         // pop the dimension lengths off the stack IN REVERSE ORDER
         int32_t counts[255]; // max is 255
@@ -3529,7 +3562,7 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht) {
             }
         }
 
-        uint32_t root_array_handle = build_multi_array(h, t, ht, counts, 0, dimensions, innermost_type);
+        uint32_t root_array_handle = allocateMultiArray(h, t, ht, counts, 0, dimensions, innermost_type);
         push(f, root_array_handle);
         f->pc += 4;
         
@@ -3633,7 +3666,7 @@ static void describeExceptionObject(JavaObject* obj, ClassFileHashTable* ht, Hea
     e->message[0] = '\0'; // default: no message available
 
     ResolvedInstanceField rf;                  // NOTE: CHANGE THIS BELOW!!
-    if (resolve_instance_field(obj->as.instance.clazz, "detailMessage", "Ljava/lang/String;", ht, &rf) != 0) {
+    if (resolveInstanceField(obj->as.instance.clazz, "detailMessage", "Ljava/lang/String;", ht, &rf) != 0) {
         return; // no such field - fine, just no message text
     }
 
@@ -3643,7 +3676,7 @@ static void describeExceptionObject(JavaObject* obj, ClassFileHashTable* ht, Hea
     JavaObject* msg_obj = getObject(msg_handle, h);
     if (msg_obj == NULL || msg_obj->kind != OBJ_INSTANCE) return;
 
-    StringLayout layout = resolve_string_layout(msg_obj->as.instance.clazz);
+    StringLayout layout = resolveStringLayout(msg_obj->as.instance.clazz);
     uint32_t chars_handle = (uint32_t) msg_obj->as.instance.fields[layout.value_slot];
     int32_t count  = msg_obj->as.instance.fields[layout.count_slot];
     int32_t offset = msg_obj->as.instance.fields[layout.offset_slot];
@@ -3707,7 +3740,7 @@ int throwObjectHandle(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht, 
             } else {
                 cp_info* class_cp = &f->clazz->constant_pool[entry->catch_type];
                 const char* catch_class_name = cpGetUtf8(f->clazz, class_cp->info.class_info.name_index);
-                matches = is_instance_of(obj_class, catch_class_name, ht);
+                matches = isInstanceOf(obj_class, catch_class_name, ht);
             }
 
             if (matches) {
@@ -3733,7 +3766,7 @@ int throwObjectHandle(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht, 
 
 
 int raiseException(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht, const char* name, const char* message) {
-    ClassFile* exc_class = get_class_file_symbolic(name, ht);
+    ClassFile* exc_class = getClassFileSymbolic(name, ht);
 
     if (exc_class == NULL) {
         // if the class is not in the classpath, we only print and exit
@@ -3762,7 +3795,7 @@ int raiseException(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht, con
 
     // Best-effort: see the note on describeExceptionObject()
     ResolvedInstanceField rf;
-    if (resolve_instance_field(exc_class, "detailMessage", "Ljava/lang/String;", ht, &rf) == 0) {
+    if (resolveInstanceField(exc_class, "detailMessage", "Ljava/lang/String;", ht, &rf) == 0) {
         uint32_t msg_handle = createStringObject(message, (uint16_t) strlen(message), h, t, ht);
         JavaObject* obj = getObject(obj_handle, h);
         obj->as.instance.fields[rf.absolute_offset] = msg_handle;

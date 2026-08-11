@@ -31,8 +31,7 @@ Heap* allocateHeap(uint32_t max_objects, uint32_t gc_threshold) {
 
     return h;
 
-    // I SHOULD free and all, but realistically
-    // we can just exit when out of memory.
+    // SHOULD free and all, but realistically we can just exit when out of memory.
     heap_oom: 
         printLog(FATAL, "Could not allocate memory for object heap");
         exit(1);
@@ -60,9 +59,9 @@ JavaObject* getObject(uint32_t index, Heap* h) {
 }
 
 
-// i'm absolutely aware that this doesn't really use a fixed-size heap, as each object
-// is allocated using malloc, not a common heap. Still, fine enough. 
-// We limit the number of objects
+// i'm aware that this doesn't really use a fixed-size heap, as each object
+// is allocated with stdlib's malloc(), not a common heap.
+// We limit the number of objects, NOT the memory usage itself
 
 uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassFileHashTable* ht) {
 
@@ -77,7 +76,7 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassF
         exit(1);
     }
 
-    int total_fields = clazz->fields_count + total_ancestor_instance_fields(clazz, ht);
+    int total_fields = clazz->fields_count + totalAncestorInstanceFields(clazz, ht);
     int32_t* class_fields = calloc(total_fields, sizeof(int32_t));
     if (class_fields == NULL) {
         printLog(FATAL, "Failed to allocate object: could not allocate memory for fields");
@@ -173,7 +172,8 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
     return handle_index;
 }
 
-StringLayout resolve_string_layout(ClassFile* string_class) {
+// basically, a compressed resolveInstanceField
+StringLayout resolveStringLayout(ClassFile* string_class) {
     // TODO: adapt this to allow Object superclass attributes
     StringLayout layout = { -1, -1, -1, 1 };
     for (int i = 0; i < string_class->fields_count; i++) {
@@ -193,12 +193,12 @@ StringLayout resolve_string_layout(ClassFile* string_class) {
 }
 
 uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Thread* t, ClassFileHashTable* ht) {
-    ClassFile* string_class = get_class_file_symbolic("java/lang/String", ht);
+    ClassFile* string_class = getClassFileSymbolic("java/lang/String", ht);
     if (string_class == NULL) return 0;
 
     // the backing char array
     static StringLayout cached_layout = {0, 0, 0, 0};
-    if (!cached_layout.cached) cached_layout = resolve_string_layout(string_class);
+    if (!cached_layout.cached) cached_layout = resolveStringLayout(string_class);
 
     uint32_t array_handle = allocateArray(h, t, ARR_CHAR, length, ht);
     JavaObject* array_obj = getObject(array_handle, h);
@@ -206,7 +206,7 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
     // cast the raw void* data to a 16-bit integer pointer
     uint16_t* java_chars = (uint16_t*) array_obj->as.array.data;
     
-    // <ero-extend each 8-bit C-char into a 16-bit Java char
+    // zero-extend each 8-bit C-char into a 16-bit Java utf-16 char
     for (int i = 0; i < length; i++) {
         java_chars[i] = (uint16_t) utf8_bytes[i];
     }
@@ -227,7 +227,7 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
 }
 
 
-int resolve_method_ref(Frame* f, uint16_t index, ClassFileHashTable* ht, ResolvedMethod* out) {
+int resolveMethodRef(Frame* f, uint16_t index, ClassFileHashTable* ht, ResolvedMethod* out) {
     cp_info* method_ref = &f->clazz->constant_pool[index];
     cp_info* name_and_type = &f->clazz->constant_pool[method_ref->info.ref_info.name_and_type_index];
 
@@ -237,7 +237,7 @@ int resolve_method_ref(Frame* f, uint16_t index, ClassFileHashTable* ht, Resolve
     cp_info* class_entry = &f->clazz->constant_pool[method_ref->info.ref_info.class_index];
     out->class_name = cpGetUtf8(f->clazz, class_entry->info.class_info.name_index);
 
-    out->class_file = get_class_file_symbolic(out->class_name, ht);
+    out->class_file = getClassFileSymbolic(out->class_name, ht);
     if (out->class_file == NULL) return -1;
 
     out->method = NULL;
@@ -262,7 +262,7 @@ int resolve_method_ref(Frame* f, uint16_t index, ClassFileHashTable* ht, Resolve
 }
 
 
-int resolve_virtual_method(ClassFile* start, const char* name, const char* desc,
+int resolveVirtualMethod(ClassFile* start, const char* name, const char* desc,
                             ClassFileHashTable* ht, ResolvedMethod* out) {
     ClassFile* current = start;
 
@@ -289,7 +289,7 @@ int resolve_virtual_method(ClassFile* start, const char* name, const char* desc,
         if (current->super_class == 0) break;
         cp_info* super_entry = &current->constant_pool[current->super_class];
         const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
-        current = get_class_file_symbolic(super_name, ht);
+        current = getClassFileSymbolic(super_name, ht);
         if (current == NULL) return -1;
     }
 
@@ -297,19 +297,19 @@ int resolve_virtual_method(ClassFile* start, const char* name, const char* desc,
 }
 
 
-int total_ancestor_instance_fields(ClassFile* clazz, ClassFileHashTable* ht) {
+int totalAncestorInstanceFields(ClassFile* clazz, ClassFileHashTable* ht) {
     if (clazz->super_class == 0) return 0; // this class IS Object, or has no resolvable super
 
     cp_info* super_entry = &clazz->constant_pool[clazz->super_class];
     const char* super_name = cpGetUtf8(clazz, super_entry->info.class_info.name_index);
-    ClassFile* super = get_class_file_symbolic(super_name, ht);
+    ClassFile* super = getClassFileSymbolic(super_name, ht);
     if (super == NULL) return 0; // shouldn't happen if class loaded successfully
 
-    return super->fields_count + total_ancestor_instance_fields(super, ht);
+    return super->fields_count + totalAncestorInstanceFields(super, ht);
 }
 
 
-int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
+int resolveInstanceField(ClassFile* start, const char* name, const char* desc,
                             ClassFileHashTable* ht, ResolvedInstanceField* out) {
     ClassFile* current = start;
 
@@ -322,7 +322,7 @@ int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
 
             if (strcmp(name, check_name) == 0 && strcmp(desc, check_desc) == 0) {
                 out->owner = current;
-                out->absolute_offset = total_ancestor_instance_fields(current, ht)
+                out->absolute_offset = totalAncestorInstanceFields(current, ht)
                                       + i;
                 return 0;
             }
@@ -331,7 +331,7 @@ int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
         if (current->super_class == 0) break;
         cp_info* super_entry = &current->constant_pool[current->super_class];
         const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
-        current = get_class_file_symbolic(super_name, ht);
+        current = getClassFileSymbolic(super_name, ht);
         if (current == NULL) return -1;
     }
 
@@ -348,7 +348,7 @@ static int interface_matches(ClassFile* iface, const char* target_name, ClassFil
     for (int i = 0; i < iface->interfaces_count; i++) {
         cp_info* super_iface_entry = &iface->constant_pool[iface->interfaces[i]];
         const char* super_iface_name = cpGetUtf8(iface, super_iface_entry->info.class_info.name_index);
-        ClassFile* super_iface = get_class_file_symbolic(super_iface_name, ht);
+        ClassFile* super_iface = getClassFileSymbolic(super_iface_name, ht);
         if (super_iface != NULL && interface_matches(super_iface, target_name, ht)) {
             return 1;
         }
@@ -356,7 +356,7 @@ static int interface_matches(ClassFile* iface, const char* target_name, ClassFil
     return 0;
 }
 
-int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHashTable* ht) {
+int isInstanceOf(ClassFile* source, const char* target_class_name, ClassFileHashTable* ht) {
     ClassFile* current = source;
 
     while (current != NULL) {
@@ -371,7 +371,7 @@ int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHa
         for (int i = 0; i < current->interfaces_count; i++) {
             cp_info* iface_entry = &current->constant_pool[current->interfaces[i]];
             const char* iface_name = cpGetUtf8(current, iface_entry->info.class_info.name_index);
-            ClassFile* iface = get_class_file_symbolic(iface_name, ht);
+            ClassFile* iface = getClassFileSymbolic(iface_name, ht);
             if (iface != NULL && interface_matches(iface, target_class_name, ht)) {
                 return 1;
             }
@@ -383,13 +383,14 @@ int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHa
 
         cp_info* super_entry = &current->constant_pool[current->super_class];
         const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
-        current = get_class_file_symbolic(super_name, ht);
+        current = getClassFileSymbolic(super_name, ht);
     }
 
     return 0;
 }
+
 // Recursive multidimensional array builder
-uint32_t build_multi_array(Heap* h, Thread* t, ClassFileHashTable* ht, 
+uint32_t allocateMultiArray(Heap* h, Thread* t, ClassFileHashTable* ht, 
                            int32_t* counts, int current_dim, int total_dims, 
                            ArrayElementType innermost_type) {
                            
@@ -407,13 +408,13 @@ uint32_t build_multi_array(Heap* h, Thread* t, ClassFileHashTable* ht,
 
     // populate every slot of this array with a sub-array
     for (int32_t i = 0; i < count; i++) {
-        arr_data[i] = build_multi_array(h, t, ht, counts, current_dim + 1, total_dims, innermost_type);
+        arr_data[i] = allocateMultiArray(h, t, ht, counts, current_dim + 1, total_dims, innermost_type);
     }
 
     return arr_handle;
 }
 
-ArrayElementType parse_array_type(const char* descriptor) {
+ArrayElementType parseArrayType(const char* descriptor) {
     const char* p = descriptor;
     while (*p == '[') p++; // Skip all the brackets
     
@@ -434,9 +435,9 @@ ArrayElementType parse_array_type(const char* descriptor) {
 
 // GARBAGE COLLECTOR STUFF AHEAD!!!
 
-// Recursively mark an object and everything it (transitively) references.
+// Recursively mark an object and everything it transitively references.
 //
-// Fields and array slots are raw int32/uint32 with no per-slot type tag, 
+// Fields and array slots are raw int32s with no per-slot type tag, 
 // so any value is treated as a possible reference.
 //
 // getObject() safely returns NULL for anything that isn't really a handle,
@@ -452,11 +453,11 @@ static void markObject(uint32_t handle, Heap* h, ClassFileHashTable* ht) {
  
     if (obj->marked) return; // already visited
     obj->marked = 1;
-    printLog(INFO, "Object with handle %d was marked", handle);
+    printLog(VERBOSE, "Object with handle %d was marked", handle);
  
     if (obj->kind == OBJ_INSTANCE) {
         int total_fields = obj->as.instance.clazz->fields_count
-                          + total_ancestor_instance_fields(obj->as.instance.clazz, ht);
+                          + totalAncestorInstanceFields(obj->as.instance.clazz, ht);
         for (int i = 0; i < total_fields; i++) {
             markObject((uint32_t) obj->as.instance.fields[i], h, ht);
         }
@@ -487,7 +488,7 @@ int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
     // **************
 
     // mark objects held by all frames
-    printLog(INFO, "= MARKING OBJECTS IN STACK FRAMES =");
+    printLog(VERBOSE, "= MARKING OBJECTS IN STACK FRAMES =");
     Frame* curr_frame = t->current_frame;
     while (curr_frame != NULL) {
 
@@ -507,7 +508,7 @@ int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
         curr_frame = curr_frame->prev;
     }
 
-    printLog(INFO, "= MARKING OBJECTS IN STATIC CLASSES =");
+    printLog(VERBOSE, "= MARKING OBJECTS IN STATIC CLASSES =");
     for (int i = 0; i < ht->modulo; i++) {
         ClassFileHashTableEntry* e = &ht->table[i];
         if (e == NULL) continue; // no class at this slot
@@ -567,5 +568,5 @@ int garbageCollection(Heap* h, Thread* t, ClassFileHashTable* ht) {
     }
     
     printLog(INFO, "GC Sweep complete. Freed %d objects", freed_count);
-
+    return 0;
 }

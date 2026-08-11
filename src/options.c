@@ -53,7 +53,7 @@ cli_options parseOptions(int argc, char** argv) {
         int found = 0;
         if (argv[i][0] != '-') {
             if (opt.class_file != NULL) {
-                fprintf(stderr, "Only 1 .class file can be specified\n");
+                fprintf(stderr, "Only 1 class file can be specified\n");
                 exit(1);
             }
             opt.class_file = argv[i];
@@ -117,7 +117,7 @@ int help_fn(int argc, char** argv, int current_index, cli_options* opt) {
 }
 
 void showUsage(char** argv) {
-    printf("USAGE: %s path/to/your/file.class [options]\n"
+    printf("USAGE: %s path/to/your/file [options]\n"
            "OPTIONS:\n"
            "\t-h         / --help              : show this message\n"
            "\t-d         / --dump              : show the parsed .class file contents and exit\n"

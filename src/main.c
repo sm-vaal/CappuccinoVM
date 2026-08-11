@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "log.h"
 #include "class_parser/parsing.h"
@@ -21,14 +22,34 @@ int main(int argc, char** argv) {
     // TODO: for now I just warn the user. Should implement a proper GC supress later
     if (opt.gc_threshold < 4170) {
         printLog(WARNING, "GC threshold was under 4170. You need that many objects without ANY GC \n"
-                          "for proper java/lang/System boot. Be warned, stuff WILL break if you use it.");
+                          "for proper java/lang/System boot. Be warned, stuff WILL break if its <clinit> runs.");
     }
 
     ClassFile* cf = parseClassFile(opt.class_file);
 
+    // if the file was not found, we try with "[fileName].class"
     if (cf == NULL) {
-        return -1;
-    }
+        printLog(INFO, "Class file \"%s\" not found. Trying to append \".class\"\n", opt.class_file);
+        int file_str_len = strlen(opt.class_file);
+        char* append_class = malloc(file_str_len + 7);
+        memcpy(append_class, opt.class_file, file_str_len);
+        append_class[file_str_len] = '.';
+        append_class[file_str_len + 1] = 'c';
+        append_class[file_str_len + 2] = 'l';
+        append_class[file_str_len + 3] = 'a';
+        append_class[file_str_len + 4] = 's'; 
+        append_class[file_str_len + 5] = 's'; 
+        append_class[file_str_len + 6] = '\0'; 
+        cf = parseClassFile(append_class);
+        if (cf == NULL) {
+            fprintf(stderr, "File %s or %s not found or is not a valid classfile\n",
+                    opt.class_file, append_class);
+            free(append_class);
+            return 1;
+        } 
+        free(append_class);
+    } 
+    
 
     if (opt.dump_only) {
         printClassFile(cf);
@@ -74,8 +95,11 @@ int main(int argc, char** argv) {
     Heap* heap = allocateHeap(opt.max_heap_objects, opt.gc_threshold);
 
     // fourth, allocate dictionary for loaded classes
-    ClassFileHashTable* dict = create_hash_table(32768); // TODO: READ FROM A FILE / COMMAND LINE
+    // TODO: READ FROM A FILE / COMMAND LINE
+    // (but I REALLY doubt the programs you'd run here will load this many classes)
+    ClassFileHashTable* dict = createHashTable(32768); 
 
+    // execution loop
     int status = 0;
     while (status == 0) {
         // if (opt.show_stack) printThread(main_thread); // not great for larger programs
@@ -88,16 +112,25 @@ int main(int argc, char** argv) {
     } else if (status == -1) {
         printLog(FATAL, "--- VM HALTED DUE TO FATAL ERROR ---");
     } else if (status == 1) {
-        printLog(WARNING, "--- EXCEPTION CAUGHT ---");
+        printLog(WARNING, "--- EXCEPTION WENT UNCAUGHT ---");
         printException(&main_thread_exception);
     }
 
-    // for now, a bit of a workaround to force a final GC on exit
-    // I create an empty dictionary so that the GC frees EVERYTHING
-    // in every static class member
-    garbageCollection(heap, main_thread, dict);
+    // last GC of every object
+    for (int i = 0; i < heap->max_objects; i++) {
+        if (heap->objects[i] != NULL) {
+            // free fields
+            if (heap->objects[i]->kind == OBJ_INSTANCE) {
+                free(heap->objects[i]->as.instance.fields);
+            } else if (heap->objects[i]->kind == OBJ_ARRAY) {
+                free(heap->objects[i]->as.array.data);
+            }
+            // free object struct itself
+            free(heap->objects[i]);
+        }
+    }
 
-    free_hash_table(dict);
+    freeHashTable(dict);
     freeThread(main_thread);
     freeClassFile(cf);
     freeHeap(heap);

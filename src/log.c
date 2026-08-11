@@ -52,7 +52,7 @@ void printLog(errorLevel_t level, const char *format, ...) {
 }
 
 void initLogFile() {
-    // Open the file in write mode (overwrites old logs)
+    // open the file in write mode (overwrites old logs)
     logFile = fopen("log.log", "w");
     if (!logFile) {
         perror("Failed to open log.log");
@@ -60,7 +60,7 @@ void initLogFile() {
 }
 
 void log2File(const char *format, ...) {
-    if (!logFile) return; // Avoid crashes if file not initialized
+    if (!logFile) return; // avoid crashes if file not initialized
     if (!logEnabled) return;
 
     va_list args;
@@ -68,7 +68,7 @@ void log2File(const char *format, ...) {
     vfprintf(logFile, format, args);
     va_end(args);
 
-    fflush(logFile); // Ensure logs are written immediately
+    fflush(logFile); // ensure logs are written immediately
 }
 
 void setLog(errorLevel_t level) {

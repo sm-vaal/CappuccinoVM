@@ -5,14 +5,17 @@
 #include "parsing.h"
 #include "../log.h"
 
+// =============================
 // HELPERS TO HANDLE ENDIANNESS
-uint8_t read_u1(FILE* fp) {
+// =============================
+
+uint8_t readU1(FILE* fp) {
     uint8_t u1;
     fread(&u1, 1, 1, fp);
     return u1;
 }
 
-uint16_t read_u2(FILE* fp) {
+uint16_t readU2(FILE* fp) {
     uint8_t buf[2];
     uint16_t u2;
     fread(buf, 1, 2, fp);
@@ -20,7 +23,7 @@ uint16_t read_u2(FILE* fp) {
     return u2;
 }
 
-uint32_t read_u4(FILE* fp) {
+uint32_t readU4(FILE* fp) {
     uint8_t buf[4];
     uint32_t u4;
     fread(buf, 1, 4, fp);
@@ -35,13 +38,13 @@ uint32_t read_u4(FILE* fp) {
 // MEMORY PARSING HELPERS (For Attributes)
 // ==========================================
 
-static uint16_t read_u2_mem(uint8_t** ptr) {
+static uint16_t readU2Mem(uint8_t** ptr) {
     uint16_t val = ((*ptr)[0] << 8) | (*ptr)[1];
     *ptr += 2;
     return val;
 }
 
-static uint32_t read_u4_mem(uint8_t** ptr) {
+static uint32_t readU4Mem(uint8_t** ptr) {
     uint32_t val = ((*ptr)[0] << 24) | 
                    ((*ptr)[1] << 16) | 
                    ((*ptr)[2] << 8)  | 
@@ -50,9 +53,9 @@ static uint32_t read_u4_mem(uint8_t** ptr) {
     return val;
 }
 
-static void read_attribute_info_mem(uint8_t** ptr, attribute_info* attr) {
-    attr->attribute_name_index = read_u2_mem(ptr);
-    attr->attribute_length = read_u4_mem(ptr);
+static void readAttributeInfoMem(uint8_t** ptr, attribute_info* attr) {
+    attr->attribute_name_index = readU2Mem(ptr);
+    attr->attribute_length = readU4Mem(ptr);
     attr->info = NULL;
     if (attr->attribute_length > 0) {
         attr->info = (uint8_t*) malloc(attr->attribute_length);
@@ -62,7 +65,7 @@ static void read_attribute_info_mem(uint8_t** ptr, attribute_info* attr) {
 }
 
 // Helper for descriptors
-static int descriptor_slot_width(const char* descriptor) {
+static int descriptorSlotWidth(const char* descriptor) {
     if (descriptor == NULL || descriptor[0] == '\0') return 1;
     if (descriptor[0] == 'J' || descriptor[0] == 'D') return 2;
     return 1;
@@ -71,50 +74,50 @@ static int descriptor_slot_width(const char* descriptor) {
 // Reads a single constant_pool entry into "entry"
 // Returns how many constant_pool "slots" this entry occupies
 // (1 normally, 2 for Long/Double, per the spec)
-static int read_cp_info(FILE* fp, cp_info* entry) {
-    entry->tag = read_u1(fp);
+static int readCpInfo(FILE* fp, cp_info* entry) {
+    entry->tag = readU1(fp);
 
     switch (entry->tag) {
         case CONSTANT_Class:
-            entry->info.class_info.name_index = read_u2(fp);
+            entry->info.class_info.name_index = readU2(fp);
             return 1;
 
         case CONSTANT_Fieldref:
         case CONSTANT_Methodref:
         case CONSTANT_InterfaceMethodref:
-            entry->info.ref_info.class_index = read_u2(fp);
-            entry->info.ref_info.name_and_type_index = read_u2(fp);
+            entry->info.ref_info.class_index = readU2(fp);
+            entry->info.ref_info.name_and_type_index = readU2(fp);
             return 1;
 
         case CONSTANT_String:
-            entry->info.string_info.string_index = read_u2(fp);
+            entry->info.string_info.string_index = readU2(fp);
             return 1;
 
         case CONSTANT_Integer:
-            entry->info.integer_info.bytes = read_u4(fp);
+            entry->info.integer_info.bytes = readU4(fp);
             return 1;
 
         case CONSTANT_Float:
-            entry->info.float_info.bytes = read_u4(fp);
+            entry->info.float_info.bytes = readU4(fp);
             return 1;
 
         case CONSTANT_Long:
-            entry->info.long_info.high_bytes = read_u4(fp);
-            entry->info.long_info.low_bytes = read_u4(fp);
+            entry->info.long_info.high_bytes = readU4(fp);
+            entry->info.long_info.low_bytes = readU4(fp);
             return 2;
 
         case CONSTANT_Double:
-            entry->info.double_info.high_bytes = read_u4(fp);
-            entry->info.double_info.low_bytes = read_u4(fp);
+            entry->info.double_info.high_bytes = readU4(fp);
+            entry->info.double_info.low_bytes = readU4(fp);
             return 2;
 
         case CONSTANT_NameAndType:
-            entry->info.name_and_type_info.name_index = read_u2(fp);
-            entry->info.name_and_type_info.descriptor_index = read_u2(fp);
+            entry->info.name_and_type_info.name_index = readU2(fp);
+            entry->info.name_and_type_info.descriptor_index = readU2(fp);
             return 1;
 
         case CONSTANT_Utf8: {
-            uint16_t length = read_u2(fp);
+            uint16_t length = readU2(fp);
             entry->info.utf8_info.length = length;
             entry->info.utf8_info.bytes = (uint8_t*) malloc(length + 1);
             if (length > 0) {
@@ -130,9 +133,9 @@ static int read_cp_info(FILE* fp, cp_info* entry) {
     }
 }
 
-static void read_attribute_info(FILE* fp, attribute_info* attr) {
-    attr->attribute_name_index = read_u2(fp);
-    attr->attribute_length = read_u4(fp);
+static void readAttributeInfo(FILE* fp, attribute_info* attr) {
+    attr->attribute_name_index = readU2(fp);
+    attr->attribute_length = readU4(fp);
     attr->info = NULL;
     if (attr->attribute_length > 0) {
         attr->info = (uint8_t*) malloc(attr->attribute_length);
@@ -140,16 +143,16 @@ static void read_attribute_info(FILE* fp, attribute_info* attr) {
     }
 }
 
-static attribute_info* read_attributes(FILE* fp, uint16_t count) {
+static attribute_info* readAttributes(FILE* fp, uint16_t count) {
     if (count == 0) return NULL;
     attribute_info* attrs = (attribute_info*) malloc(count * sizeof(attribute_info));
     for (int i = 0; i < count; i++) {
-        read_attribute_info(fp, &attrs[i]);
+        readAttributeInfo(fp, &attrs[i]);
     }
     return attrs;
 }
 
-static void free_attributes(attribute_info* attrs, uint16_t count) {
+static void freeAttributes(attribute_info* attrs, uint16_t count) {
     if (attrs == NULL) return;
     for (int i = 0; i < count; i++) {
         free(attrs[i].info);
@@ -158,20 +161,20 @@ static void free_attributes(attribute_info* attrs, uint16_t count) {
 }
 
 // field_info and method_info are read identically (same layout, JVMS 4.5/4.6)
-static void read_field_info(FILE* fp, field_info* field) {
-    field->access_flags = read_u2(fp);
-    field->name_index = read_u2(fp);
-    field->descriptor_index = read_u2(fp);
-    field->attributes_count = read_u2(fp);
-    field->attributes = read_attributes(fp, field->attributes_count);
+static void readFieldInfo(FILE* fp, field_info* field) {
+    field->access_flags = readU2(fp);
+    field->name_index = readU2(fp);
+    field->descriptor_index = readU2(fp);
+    field->attributes_count = readU2(fp);
+    field->attributes = readAttributes(fp, field->attributes_count);
 }
 
-static void read_method_info(FILE* fp, method_info* method) {
-    method->access_flags = read_u2(fp);
-    method->name_index = read_u2(fp);
-    method->descriptor_index = read_u2(fp);
-    method->attributes_count = read_u2(fp);
-    method->attributes = read_attributes(fp, method->attributes_count);
+static void readMethodInfo(FILE* fp, method_info* method) {
+    method->access_flags = readU2(fp);
+    method->name_index = readU2(fp);
+    method->descriptor_index = readU2(fp);
+    method->attributes_count = readU2(fp);
+    method->attributes = readAttributes(fp, method->attributes_count);
 }
 
 static const char* tagName(uint8_t tag) {
@@ -206,17 +209,17 @@ ClassFile* parseClassFile(const char* path) {
     }
 
     // u4 magic
-    cf->magic = read_u4(f);
+    cf->magic = readU4(f);
     if (cf->magic != JVM_MAGIC) {
         printLog(WARNING, "\"%s\" is not a valid class file (bad magic 0x%08X)", path, cf->magic);
         return NULL;
     }
     // u2 minor_version
-    cf->minor_version = read_u2(f);
+    cf->minor_version = readU2(f);
     // u2 major_version;
-    cf->major_version = read_u2(f);
+    cf->major_version = readU2(f);
     // u2 constant_pool_count;
-    cf->constant_pool_count = read_u2(f);
+    cf->constant_pool_count = readU2(f);
 
     // cp_info constant_pool[constant_pool_count-1];
     //   As the size is variable, malloc it is.
@@ -225,7 +228,7 @@ ClassFile* parseClassFile(const char* path) {
     //   Now, read the pool. Valid indices run from 1 to constant_pool_count-1.
     int cp_idx = 1;
     while (cp_idx < cf->constant_pool_count) {
-        int slots = read_cp_info(f, &cf->constant_pool[cp_idx]);
+        int slots = readCpInfo(f, &cf->constant_pool[cp_idx]);
         if (slots == 2) {
             // Long/Double burn the following index; mark it unusable.
             cp_idx++;
@@ -237,49 +240,49 @@ ClassFile* parseClassFile(const char* path) {
     }
 
     // u2 access_flags;
-    cf->access_flags = read_u2(f);
+    cf->access_flags = readU2(f);
     // u2 this_class;
-    cf->this_class = read_u2(f);
+    cf->this_class = readU2(f);
     // u2 super_class;
-    cf->super_class = read_u2(f);
+    cf->super_class = readU2(f);
 
     // u2 interfaces_count;
-    cf->interfaces_count = read_u2(f);
+    cf->interfaces_count = readU2(f);
     // u2 interfaces[interfaces_count];
     cf->interfaces = NULL;
     if (cf->interfaces_count > 0) {
         cf->interfaces = (uint16_t*) malloc(cf->interfaces_count * sizeof(uint16_t));
         for (int i = 0; i < cf->interfaces_count; i++) {
-            cf->interfaces[i] = read_u2(f);
+            cf->interfaces[i] = readU2(f);
         }
     }
 
     // u2 fields_count;
-    cf->fields_count = read_u2(f);
+    cf->fields_count = readU2(f);
     // field_info fields[fields_count];
     cf->fields = NULL;
     if (cf->fields_count > 0) {
         cf->fields = (field_info*) malloc(cf->fields_count * sizeof(field_info));
         for (int i = 0; i < cf->fields_count; i++) {
-            read_field_info(f, &cf->fields[i]);
+            readFieldInfo(f, &cf->fields[i]);
         }
     }
 
     // u2 methods_count;
-    cf->methods_count = read_u2(f);
+    cf->methods_count = readU2(f);
     // method_info methods[methods_count];
     cf->methods = NULL;
     if (cf->methods_count > 0) {
         cf->methods = (method_info*) malloc(cf->methods_count * sizeof(method_info));
         for (int i = 0; i < cf->methods_count; i++) {
-            read_method_info(f, &cf->methods[i]);
+            readMethodInfo(f, &cf->methods[i]);
         }
     }
 
     // u2 attributes_count;
-    cf->attributes_count = read_u2(f);
+    cf->attributes_count = readU2(f);
     // attribute_info attributes[attributes_count];
-    cf->attributes = read_attributes(f, cf->attributes_count);
+    cf->attributes = readAttributes(f, cf->attributes_count);
 
     // Build the static field storage: walk fields, tally only ACC_STATIC ones,
     // account for long/double taking 2 slots.
@@ -294,7 +297,7 @@ ClassFile* parseClassFile(const char* path) {
 
         const char* desc = cpGetUtf8(cf, cf->fields[i].descriptor_index);
         cf->static_value_offsets[i] = slot_cursor;
-        slot_cursor += descriptor_slot_width(desc);
+        slot_cursor += descriptorSlotWidth(desc);
     }
 
     cf->static_slot_count = slot_cursor;
@@ -323,19 +326,19 @@ int freeClassFile(ClassFile* file) {
 
     if (file->fields != NULL) {
         for (int i = 0; i < file->fields_count; i++) {
-            free_attributes(file->fields[i].attributes, file->fields[i].attributes_count);
+            freeAttributes(file->fields[i].attributes, file->fields[i].attributes_count);
         }
         free(file->fields);
     }
 
     if (file->methods != NULL) {
         for (int i = 0; i < file->methods_count; i++) {
-            free_attributes(file->methods[i].attributes, file->methods[i].attributes_count);
+            freeAttributes(file->methods[i].attributes, file->methods[i].attributes_count);
         }
         free(file->methods);
     }
 
-    free_attributes(file->attributes, file->attributes_count);
+    freeAttributes(file->attributes, file->attributes_count);
 
     free(file->static_values);
     free(file->static_value_offsets);
@@ -431,7 +434,7 @@ void printClassFile(const ClassFile* file) {
 }
 
 
-char* resolve_symbolic_class_path(const char* base_path, const char* class_name) {
+char* resolveSymbolicClassPath(const char* base_path, const char* class_name) {
     if (base_path == NULL || class_name == NULL) return NULL;
 
     // calculate exact memory needed
@@ -457,9 +460,9 @@ typedef struct {
 } Classpath;
 
 
-ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable* ht) {
+ClassFile* getClassFileSymbolic(const char* symbolic_name, ClassFileHashTable* ht) {
 
-    // TODO: add custom classpath selection
+    // TODO: add custom classpath selection, changing classpath_roots[0]
 
     static const char* classpath_roots[] = { "./gnu_classpath", "." };
     static Classpath cpth = {
@@ -467,14 +470,14 @@ ClassFile* get_class_file_symbolic(const char* symbolic_name, ClassFileHashTable
         classpath_roots, // gnu_classpath/java/... , etc, then the locals
     };
 
-    ClassFile* cf = hash_table_get(ht, symbolic_name);
+    ClassFile* cf = hashTableGet(ht, symbolic_name);
     if (cf != NULL) return cf;
 
     for (size_t i = 0; i < cpth.count; i++) {
-        char* path = resolve_symbolic_class_path(cpth.roots[i], symbolic_name);
+        char* path = resolveSymbolicClassPath(cpth.roots[i], symbolic_name);
         cf = parseClassFile(path);
         if (cf != NULL) {
-            hash_table_set(ht, symbolic_name, cf);
+            hashTableSet(ht, symbolic_name, cf);
             free(path);
             printLog(INFO, "Class %s was loaded into dictionary", symbolic_name);
             return cf;
@@ -511,37 +514,37 @@ code_attribute* parseCodeAttribute(const ClassFile* cf, const attribute_info* at
     uint8_t* ptr = attr->info;
 
     //  execution requirements
-    code_attr->max_stack = read_u2_mem(&ptr);
-    code_attr->max_locals = read_u2_mem(&ptr);
+    code_attr->max_stack = readU2Mem(&ptr);
+    code_attr->max_locals = readU2Mem(&ptr);
     
     // bytecode
-    code_attr->code_length = read_u4_mem(&ptr);
+    code_attr->code_length = readU4Mem(&ptr);
     code_attr->code = (uint8_t*) malloc(code_attr->code_length);
     memcpy(code_attr->code, ptr, code_attr->code_length);
     ptr += code_attr->code_length;
 
     // exception table
-    code_attr->exception_table_length = read_u2_mem(&ptr);
+    code_attr->exception_table_length = readU2Mem(&ptr);
     if (code_attr->exception_table_length > 0) {
         size_t ext_size = code_attr->exception_table_length * sizeof(exception_table_entry);
         code_attr->exception_table = (exception_table_entry*) malloc(ext_size);
         for (int i = 0; i < code_attr->exception_table_length; i++) {
-            code_attr->exception_table[i].start_pc = read_u2_mem(&ptr);
-            code_attr->exception_table[i].end_pc = read_u2_mem(&ptr);
-            code_attr->exception_table[i].handler_pc = read_u2_mem(&ptr);
-            code_attr->exception_table[i].catch_type = read_u2_mem(&ptr);
+            code_attr->exception_table[i].start_pc = readU2Mem(&ptr);
+            code_attr->exception_table[i].end_pc = readU2Mem(&ptr);
+            code_attr->exception_table[i].handler_pc = readU2Mem(&ptr);
+            code_attr->exception_table[i].catch_type = readU2Mem(&ptr);
         }
     } else {
         code_attr->exception_table = NULL;
     }
 
     // extract nested attributes (like LineNumberTable)
-    code_attr->attributes_count = read_u2_mem(&ptr);
+    code_attr->attributes_count = readU2Mem(&ptr);
     if (code_attr->attributes_count > 0) {
         size_t attr_size = code_attr->attributes_count * sizeof(attribute_info);
         code_attr->attributes = (attribute_info*) malloc(attr_size);
         for(int i = 0; i < code_attr->attributes_count; i++) {
-            read_attribute_info_mem(&ptr, &code_attr->attributes[i]);
+            readAttributeInfoMem(&ptr, &code_attr->attributes[i]);
         }
     } else {
         code_attr->attributes = NULL;
@@ -551,7 +554,7 @@ code_attribute* parseCodeAttribute(const ClassFile* cf, const attribute_info* at
 }
 
 
-int resolve_static_field(ClassFile* start, const char* name, const char* desc,
+int resolveStaticField(ClassFile* start, const char* name, const char* desc,
                           ClassFileHashTable* ht, ResolvedStaticField* out) {
     ClassFile* current = start;
 
@@ -572,7 +575,7 @@ int resolve_static_field(ClassFile* start, const char* name, const char* desc,
 
         cp_info* super_entry = &current->constant_pool[current->super_class];
         const char* super_name = cpGetUtf8(current, super_entry->info.class_info.name_index);
-        current = get_class_file_symbolic(super_name, ht);
+        current = getClassFileSymbolic(super_name, ht);
         printLog(INFO, "SUPER: %s init? %d", super_name, current->init_state);
         if (current == NULL) return -1; // super class failed to load
     }
@@ -650,8 +653,9 @@ method_info* findMainMethod(const ClassFile* cf) {
         if (name != NULL && desc != NULL) {
             // check for "main" and "([Ljava/lang/String;)V"
             if (strcmp(name, "main") == 0 && strcmp(desc, "([Ljava/lang/String;)V") == 0) {
-                // check that it is public (0x0001) AND static (0x0008)
-                if ((method->access_flags & 0x0009) == 0x0009) {
+                // check that it is public AND static (0x0008)
+                if ((method->access_flags & ACC_PUBLIC) == ACC_PUBLIC &&
+                    (method->access_flags & ACC_STATIC) == ACC_STATIC) {
                     return method;
                 }
             }
@@ -664,7 +668,7 @@ code_attribute* getCodeAttribute(const ClassFile* cf, const method_info* method)
     for (int i = 0; i < method->attributes_count; i++) {
         code_attribute* code = parseCodeAttribute(cf, &method->attributes[i]);
         if (code != NULL) {
-            return code; // Found it!
+            return code;
         }
     }
     return NULL;

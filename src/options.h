@@ -13,6 +13,13 @@ typedef struct {
     char* class_file;
 } cli_options;
 
+// Takes:
+//      -argc: number of program args
+//      -argv: pointer to string pointer arr with args
+// Returns:
+//      The parsed options in a struct
+// Does:
+//      Offloads the reading from main(), plus is extensible
 cli_options parseOptions(int argc, char** argv);
 
 #endif

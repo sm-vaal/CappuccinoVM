@@ -35,18 +35,34 @@ typedef struct {
 // Does: 
 //      finds <clinit> and runs it if it's there. Returns
 // 
-Frame* try_prepare_clinit(ClassFile* target_class_file);
+Frame* tryPrepareClinit(ClassFile* target_class_file);
+
+// Takes:
+//      - class_file: the classfile of the class to <clinit>
+//      - t: thread to step
+//      - e: exception buffer (where to store)
+//      - h: pre-allocated object heap
+//      - ht: classfile hash table
+// Returns:
+//      0 if successful
+//      -1 if not
+// Does:
+//      runs the <clinit> of the class and all superclasses in
+//      top-down order (parent before child)
+int recursiveTryPrepareClinit(ClassFile* class_file, Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht);
+
 
 // Takes:
 //      - t: thread to step
 //      - e: exception buffer (where to store)
 //      - h: pre-allocated object heap
+//      - ht: classfile hash table
 // Returns:
 //      2 if the thread has finished running
 //      1 if an exception propagated all the way out uncaught (thread is
 //        terminated - every frame has already been popped/freed)
 //      0 if not (this now ALSO covers "an exception was thrown but caught
-//        by a try/catch - execution continues at the handler")
+//        by a try/catch, so execution continues at the handler")
 //      -1 for VERY fatal VM errors (eg, overflows)
 // Does:
 //      Runs a single bytecode instruction from "t"
@@ -61,18 +77,19 @@ int stepThread(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht);
 //      -ht: class dictionary (to load the exception's class)
 //      -name: fully-qualified internal class name to throw, e.g.
 //             "java/lang/NullPointerException"
-//      -message: diagnostic text; best-effort stashed into a "message"
+//      -message: diagnostic text. best-effort stashed into a "detailMessage" attribute
 // Returns:
 //      0 if a try/catch handler was found and the current frame's pc was
-//        redirected there. Caller should just "return 0;"" and let the
+//        redirected there. Caller should just "return 0;" and let the
 //        VM loop continue normally
 //      1 if truly uncaught (every frame was unwound with no match)
 //      -1 for VM-fatal errors (e.g. the object handle turned out invalid)
 // Does:
 //      Resolves "name" to a loaded class, allocates a real instance of it
-//      (best-effort setting a String "message" field), and throws it via
+//      (best-effort setting a String "detailMessage" field), and throws it via
 //      throwObjectHandle. If "name" isn't a loadable class on the
-//      classpath, throws but is uncatchable
+//      classpath, it throws but is uncatchable.
+//      (useful for debugging, as we get the stack trace)
 int raiseException(Thread* t, Exception* e, Heap* h, ClassFileHashTable* ht, const char* name, const char* message);
 
 

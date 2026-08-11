@@ -10,22 +10,22 @@ typedef enum { OBJ_INSTANCE, OBJ_ARRAY } ObjectKind;
 typedef enum {
     ARR_BOOLEAN = 4, ARR_CHAR = 5, ARR_FLOAT = 6, ARR_DOUBLE = 7,
     ARR_BYTE = 8, ARR_SHORT = 9, ARR_INT = 10, ARR_LONG = 11,
-    ARR_REFERENCE = 12  //tag for object/array-of-object arrays
+    ARR_REFERENCE = 12 // <-- tag for object/array-of-object arrays
 } ArrayElementType;
 
 typedef struct JavaObject {
-    ObjectKind kind;
-    uint32_t handle_index;
+    ObjectKind kind;        // arr or object
+    uint32_t handle_index;  // reference to its own handle
     union {
         struct {
-            ClassFile* clazz;
-            int32_t* fields;        // true objects
+            ClassFile* clazz;   
+            int32_t* fields;
         } instance;
         struct {
             ArrayElementType elem_type;
             int32_t length;
             int32_t elem_size_bytes;
-            void* data;             // raw buffer, width depends on elem_type
+            void* data;  // raw buffer, width depends on elem_type
         } array;
     } as;
     uint8_t marked; // for garbage collection
@@ -44,7 +44,7 @@ typedef struct {
 
 typedef struct {
     ClassFile* owner;
-    int absolute_offset;
+    int absolute_offset; // to access a field: obj->as.instance.fields[absolute_offset]
 } ResolvedInstanceField;
 
 
@@ -52,17 +52,15 @@ typedef struct {
     uint32_t max_objects;
     uint32_t next_object_index;
 
-    // Number of objects that need to be allocated to call GC().
-    // The GC also compacts
+    // Number of objects that need to be allocated to call GC()
     uint32_t gc_threshold; 
 
     // Instead of raw pointers, we use indices in the index table for objects.
 
-    // We store objects in the stack as indices in this table, and the table
-    // itself contains the index in the "objects" table.
+    // We store objects in the stack as indices in this table (handles), and the
+    // table itself contains the index in the "objects" table.
 
-    // This way we CAN compact the heap without losing the references in
-    // the stack.
+    // This way we CAN compact the heap without losing the references in the stack.
 
     // To guarantee O(1) new object allocation, we also need a "free" list (circular)
 
@@ -75,7 +73,7 @@ typedef struct {
     JavaObject** objects;
 } Heap;
 
-
+// basically ResolvedInstanceField for strings
 typedef struct {
     int value_slot;
     int count_slot;
@@ -94,16 +92,19 @@ Heap* allocateHeap(uint32_t max_objects, uint32_t gc_threshold);
 
 // Takes:
 //      -h: heap to free
+// Does:
+//      frees the heap and its structures, but
+//      NOT the objects inside it
 void freeHeap(Heap* h);
 
 
 // Takes:
-//      -index: index IN THE OBJECT INDEX TABLE, stored in the stack.
+//      -handle: index IN THE OBJECT INDEX TABLE, stored in the stack.
 //      -h: pointer to the heap the object is in
 // Returns: 
 //      pointer to the object
 //      NULL if not found
-JavaObject* getObject(uint32_t index, Heap* h);
+JavaObject* getObject(uint32_t handle, Heap* h);
 
 
 // Takes:
@@ -112,7 +113,7 @@ JavaObject* getObject(uint32_t index, Heap* h);
 //      -active_thread: the current thread, for GC
 //      -ht: class file hash table
 // Returns:
-//      the index IN THE OBJECT INDEX TABLE of the allocated object
+//      the index (HANDLE) in the object index table of the allocated object
 uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassFileHashTable* ht);
 
 
@@ -123,8 +124,25 @@ uint32_t allocateObject(ClassFile* clazz, Heap* h, Thread* active_thread, ClassF
 //      -count: # of elements
 //      -ht: class file hash table
 // Returns:
-//      the index IN THE OBJECT INDEX TABLE of the allocated object
+//      the index (HANDLE) in the object index table of the allocated object
 uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t count, ClassFileHashTable* ht);
+
+
+// Takes:
+//      -h: heap ptr
+//      -t: thread ptr
+//      -ht: hash table ptr
+//      -counts: pointer to the size of each array
+//      -current_dim: dimension of this one
+//      -total_dims: the total dimensions
+//      -innermost_type: primitive type of innermost arrays (rest are refs to arrays)
+// Returns:
+//      Handle to the created array
+// Does:
+//      Allocate an array of arrays recursively
+uint32_t allocateMultiArray(Heap* h, Thread* t, ClassFileHashTable* ht, 
+                           int32_t* counts, int current_dim, int total_dims, 
+                           ArrayElementType innermost_type);
 
 
 // Takes:
@@ -136,8 +154,7 @@ uint32_t allocateArray(Heap* h, Thread* active_thread, uint8_t atype, int32_t co
 // Returns:
 //      handle to the String object created
 // Does:
-//      TO BE USED IN THE "ldc" OPCODE!!!
-//      Instantiates a String in a raw way, not using "new + <init>"
+//      Instantiates a String natively, without <clinit>
 uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Thread* t, ClassFileHashTable* ht);
 
 
@@ -149,7 +166,7 @@ uint32_t createStringObject(const char* utf8_bytes, uint16_t length, Heap* h, Th
 // Returns:
 //      0 if successful
 //      -1 if not (classfile not found, invalid method, etc)
-int resolve_method_ref(Frame* f, uint16_t index, ClassFileHashTable* ht, ResolvedMethod* out);
+int resolveMethodRef(Frame* f, uint16_t index, ClassFileHashTable* ht, ResolvedMethod* out);
 
 
 // Takes:
@@ -163,7 +180,7 @@ int resolve_method_ref(Frame* f, uint16_t index, ClassFileHashTable* ht, Resolve
 //      -1 if not (classfile not found, invalid method, etc)
 // NOTE:
 //      CALLER MUST CHECK ACC_NATIVE BEFORE CALLING
-int resolve_virtual_method(ClassFile* start, const char* name, const char* desc,
+int resolveVirtualMethod(ClassFile* start, const char* name, const char* desc,
                             ClassFileHashTable* ht, ResolvedMethod* out);
 
 
@@ -172,7 +189,7 @@ int resolve_virtual_method(ClassFile* start, const char* name, const char* desc,
 //      -ht: loaded classfiles
 // Returns:
 //      TOTAL number of instance fields
-int total_ancestor_instance_fields(ClassFile* clazz, ClassFileHashTable* ht);
+int totalAncestorInstanceFields(ClassFile* clazz, ClassFileHashTable* ht);
 
 
 // Takes:
@@ -184,7 +201,7 @@ int total_ancestor_instance_fields(ClassFile* clazz, ClassFileHashTable* ht);
 // Returns:
 //      0 if successful
 //      -1 if not (classfile not found, invalid method, etc)
-int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
+int resolveInstanceField(ClassFile* start, const char* name, const char* desc,
                             ClassFileHashTable* ht, ResolvedInstanceField* out);
 
 
@@ -192,7 +209,7 @@ int resolve_instance_field(ClassFile* start, const char* name, const char* desc,
 //      -string_class: duh
 // Returns:
 //      a StringLayout struct to properly read strings natively
-StringLayout resolve_string_layout(ClassFile* string_class);
+StringLayout resolveStringLayout(ClassFile* string_class);
 
 
 // Takes:
@@ -202,29 +219,15 @@ StringLayout resolve_string_layout(ClassFile* string_class);
 // Returns:
 //      0 if not instance of
 //      1 if instance of
-int is_instance_of(ClassFile* source, const char* target_class_name, ClassFileHashTable* ht);
+int isInstanceOf(ClassFile* source, const char* target_class_name, ClassFileHashTable* ht);
 
-
-// Takes:
-//      -h: heap ptr
-//      -t: thread ptr
-//      -ht: hash table ptr
-//      -counts: pointer to the size of each array
-//      -current_dim: dimension of this one
-//      -total_dims: the total dimensions
-//      -innermost_type: primitive type of innermost arrays (rest are refs to arrays)
-// Returns:
-//      Handle to the created array
-uint32_t build_multi_array(Heap* h, Thread* t, ClassFileHashTable* ht, 
-                           int32_t* counts, int current_dim, int total_dims, 
-                           ArrayElementType innermost_type);
 
 
 // Takes:
-//      -descriptor: the CP descriptor string of the array
+//      -descriptor: the descriptor string of the array
 // Returns:
 //      the type, as the ArrayElementType enum
-ArrayElementType parse_array_type(const char* descriptor);                    
+ArrayElementType parseArrayType(const char* descriptor);                    
 
 
 // Takes:

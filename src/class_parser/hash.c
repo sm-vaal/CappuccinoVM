@@ -4,11 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-// from parsing.c
+// from parsing.c, avoids C's header hell
 int freeClassFile(ClassFile* file);
 
-// FNV
+
 uint32_t hash_string(const char* str) {
+    // FNV hash
     // magic starting number
     uint32_t hash = 2166136261u; 
     
@@ -23,7 +24,7 @@ uint32_t hash_string(const char* str) {
     return hash;
 }
 
-ClassFileHashTable* create_hash_table(uint32_t modulo) {
+ClassFileHashTable* createHashTable(uint32_t modulo) {
     ClassFileHashTable* cfht = malloc(sizeof(ClassFileHashTable));
     if (cfht == NULL) goto alloc_fail;
 
@@ -39,20 +40,18 @@ ClassFileHashTable* create_hash_table(uint32_t modulo) {
         exit(1);
 }
 
-void free_hash_table(ClassFileHashTable* cfht) {
+void freeHashTable(ClassFileHashTable* cfht) {
     if (cfht == NULL) return;
-    if (cfht->table == NULL) goto what;
     for (int i = 0; i < cfht->modulo; i++) {
         if (cfht->table[i].cf != NULL) {
             freeClassFile(cfht->table[i].cf);
         }
     }
     free(cfht->table);
-    what:
     free(cfht);
 }
 
-ClassFile* hash_table_get(ClassFileHashTable* ht, const char* str) {
+ClassFile* hashTableGet(ClassFileHashTable* ht, const char* str) {
     uint32_t hash = hash_string(str);
     uint32_t index = hash % ht->modulo;
     uint32_t cnt = 0;
@@ -77,7 +76,7 @@ ClassFile* hash_table_get(ClassFileHashTable* ht, const char* str) {
 }
 
 
-void hash_table_set(ClassFileHashTable* ht, const char* str, ClassFile* set_to) {
+void hashTableSet(ClassFileHashTable* ht, const char* str, ClassFile* set_to) {
     uint32_t hash = hash_string(str);
     uint32_t index = hash % ht->modulo;
     uint32_t cnt = 0;

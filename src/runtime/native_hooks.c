@@ -15,7 +15,8 @@
 
 // this is a terrible way of dispatching, but it's readable, so, stays for now
 
-// I could even set a NativeHook* field in the methods to make dispatch even faster
+// I could even set a NativeHook* field in the methods to make dispatch even faster,
+// as a form of cache
 
 typedef struct {
     const char* class_name;
@@ -24,6 +25,7 @@ typedef struct {
     int (*methodFunc)(Thread*, Heap*, ClassFileHashTable*); // function to hook on method call
 } NativeHook;
 
+// TODO: maybe move this into their own .c/.h files
 int arraycopy(Thread* t, Heap* h, ClassFileHashTable* ht);
 int _print(Thread* t, Heap* h, ClassFileHashTable* ht);
 int _read(Thread* t, Heap* h, ClassFileHashTable* ht);
@@ -37,6 +39,8 @@ int mapLibraryName(Thread* t, Heap* h, ClassFileHashTable* ht);
 int nativeLoad(Thread* t, Heap* h, ClassFileHashTable* ht);
 int initIDs(Thread* t, Heap* h, ClassFileHashTable* ht);
 int stdin_fd(Thread* t, Heap* h, ClassFileHashTable* ht);
+int stdout_fd(Thread* t, Heap* h, ClassFileHashTable* ht);
+int stderr_fd(Thread* t, Heap* h, ClassFileHashTable* ht);
 int isDirectory(Thread* t, Heap* h, ClassFileHashTable* ht);
 int exists(Thread* t, Heap* h, ClassFileHashTable* ht);
 int getClass(Thread* t, Heap* h, ClassFileHashTable* ht);
@@ -45,8 +49,6 @@ int currentThread(Thread* t, Heap* h, ClassFileHashTable* ht);
 int getName(Thread* t, Heap* h, ClassFileHashTable* ht);
 int forName(Thread* t, Heap* h, ClassFileHashTable* ht);
 int getDeclaredConstructors(Thread* t, Heap* h, ClassFileHashTable* ht);
-int stdout_fd(Thread* t, Heap* h, ClassFileHashTable* ht);
-int stderr_fd(Thread* t, Heap* h, ClassFileHashTable* ht);
 int _write(Thread* t, Heap* h, ClassFileHashTable* ht);
 
 
@@ -54,40 +56,41 @@ int runNative(const char* class_name, const char* m_name, const char* m_desc,
              Thread* t, Heap* h, ClassFileHashTable* ht) {
 
     static const NativeHook hooks[] = {
-        {"java/lang/VMSystem",               "arraycopy",         "(Ljava/lang/Object;ILjava/lang/Object;II)V",       arraycopy},
-        {"VMnatives",                        "_print",            "(Ljava/lang/String;)V",                            _print},
-        {"VMnatives",                        "_read",             "(I)Ljava/lang/String;",                            _read},
-        {"java/lang/VMClassLoader",          "getPrimitiveClass", "(C)Ljava/lang/Class;",                             getPrimitiveClass},
-        {"gnu/classpath/VMSystemProperties", "preInit",           "(Ljava/util/Properties;)V",                        preInit},
-        {"java/lang/VMThrowable",            "fillInStackTrace",  "(Ljava/lang/Throwable;)Ljava/lang/VMThrowable;",   fillInStackTrace},
-        {"java/lang/VMObject",               "clone",             "(Ljava/lang/Cloneable;)Ljava/lang/Object;",        clone},
-        {"gnu/classpath/VMStackWalker",      "getClassContext",   "()[Ljava/lang/Class;",                             getClassContext},
-        {"gnu/classpath/VMStackWalker",      "getClassLoader",    "(Ljava/lang/Class;)Ljava/lang/ClassLoader;",       getClassLoader},
-        {"java/lang/VMRuntime",              "mapLibraryName",    "(Ljava/lang/String;)Ljava/lang/String;",           mapLibraryName},
-        {"java/lang/VMRuntime",              "nativeLoad",        "(Ljava/lang/String;Ljava/lang/ClassLoader;)I",     nativeLoad},
-        {"gnu/java/nio/VMChannel",           "initIDs",           "()V",                                              initIDs},
-        {"gnu/java/nio/VMChannel",           "stdin_fd",          "()I",                                              stdin_fd},
-        {"java/io/VMFile",                   "isDirectory",       "(Ljava/lang/String;)Z",                            isDirectory}, 
-        {"java/io/VMFile",                   "exists",            "(Ljava/lang/String;)Z",                            exists},
-        {"java/lang/VMObject",               "getClass",          "(Ljava/lang/Object;)Ljava/lang/Class;",            getClass},
-        {"java/lang/VMSystem",               "identityHashCode",  "(Ljava/lang/Object;)I",                            identityHashCode},
-        {"java/lang/VMThread",               "currentThread",     "()Ljava/lang/Thread;",                             currentThread},
-        {"java/lang/VMClass",                "getName",           "(Ljava/lang/Class;)Ljava/lang/String;",            getName},
-        {"java/lang/VMClass",                "forName",           "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;", forName},
-        {"java/lang/VMClass",                "getDeclaredConstructors",    "(Ljava/lang/Class;Z)[Ljava/lang/reflect/Constructor;", getDeclaredConstructors},
-        {"gnu/java/nio/VMChannel",           "stdout_fd",         "()I",                                              stdout_fd},
-        {"gnu/java/nio/VMChannel",           "stderr_fd",         "()I",                                              stderr_fd},
-        {"gnu/java/nio/VMChannel",           "write",             "(ILjava/nio/ByteBuffer;)I",                        _write}
+        {"java/lang/VMSystem",               "arraycopy",                  "(Ljava/lang/Object;ILjava/lang/Object;II)V",                     arraycopy},
+        {"VMnatives",                        "_print",                     "(Ljava/lang/String;)V",                                           _print},
+        {"VMnatives",                        "_read",                      "(I)Ljava/lang/String;",                                          _read},
+        {"java/lang/VMClassLoader",          "getPrimitiveClass",          "(C)Ljava/lang/Class;",                                           getPrimitiveClass},
+        {"gnu/classpath/VMSystemProperties", "preInit",                    "(Ljava/util/Properties;)V",                                      preInit},
+        {"java/lang/VMThrowable",            "fillInStackTrace",           "(Ljava/lang/Throwable;)Ljava/lang/VMThrowable;",                 fillInStackTrace},
+        {"java/lang/VMObject",               "clone",                      "(Ljava/lang/Cloneable;)Ljava/lang/Object;",                      clone},
+        {"gnu/classpath/VMStackWalker",      "getClassContext",            "()[Ljava/lang/Class;",                                           getClassContext},
+        {"gnu/classpath/VMStackWalker",      "getClassLoader",             "(Ljava/lang/Class;)Ljava/lang/ClassLoader;",                     getClassLoader},
+        {"java/lang/VMRuntime",              "mapLibraryName",             "(Ljava/lang/String;)Ljava/lang/String;",                         mapLibraryName},
+        {"java/lang/VMRuntime",              "nativeLoad",                 "(Ljava/lang/String;Ljava/lang/ClassLoader;)I",                   nativeLoad},
+        {"gnu/java/nio/VMChannel",           "initIDs",                    "()V",                                                            initIDs},
+        {"gnu/java/nio/VMChannel",           "stdin_fd",                   "()I",                                                            stdin_fd},
+        {"java/io/VMFile",                   "isDirectory",                "(Ljava/lang/String;)Z",                                          isDirectory}, 
+        {"java/io/VMFile",                   "exists",                     "(Ljava/lang/String;)Z",                                          exists},
+        {"java/lang/VMObject",               "getClass",                   "(Ljava/lang/Object;)Ljava/lang/Class;",                          getClass},
+        {"java/lang/VMSystem",               "identityHashCode",           "(Ljava/lang/Object;)I",                                          identityHashCode},
+        {"java/lang/VMThread",               "currentThread",              "()Ljava/lang/Thread;",                                           currentThread},
+        {"java/lang/VMClass",                "getName",                    "(Ljava/lang/Class;)Ljava/lang/String;",                          getName},
+        {"java/lang/VMClass",                "forName",                    "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;",  forName},
+        {"java/lang/VMClass",                "getDeclaredConstructors",    "(Ljava/lang/Class;Z)[Ljava/lang/reflect/Constructor;",           getDeclaredConstructors},
+        {"gnu/java/nio/VMChannel",           "stdout_fd",                  "()I",                                                            stdout_fd},
+        {"gnu/java/nio/VMChannel",           "stderr_fd",                  "()I",                                                            stderr_fd},
+        {"gnu/java/nio/VMChannel",           "write",                      "(ILjava/nio/ByteBuffer;)I",                                      _write}
     };  
 
     int native_status = -1;
 
     for (int i = 0; i < sizeof(hooks) / sizeof(NativeHook); i++) {
-        if (strcmp(class_name, hooks[i].class_name) == 0) 
-            if (strcmp(m_name, hooks[i].m_name) == 0)
+        if (strcmp(m_name, hooks[i].m_name) == 0) 
+            if (strcmp(class_name, hooks[i].class_name) == 0)
                 if (strcmp(m_desc, hooks[i].m_desc) == 0) {
                     printLog(INFO, "Hooked %s %s.%s to native", class_name, m_name, m_desc);
                     native_status = hooks[i].methodFunc(t, h, ht);
+                    return native_status;
         }
     }
 
@@ -103,7 +106,7 @@ int arraycopy(Thread* t, Heap* h, ClassFileHashTable* ht) {
     
     if (src_handle == 0 || dst_handle == 0) {
         printLog(FATAL, "arraycopy: NullPointerException");
-        return -1; // TODO: proper exceptions here
+        return -1; // TODO: proper exceptions in natives
     }
 
     JavaObject* src = getObject(src_handle, h);
@@ -136,7 +139,7 @@ int arraycopy(Thread* t, Heap* h, ClassFileHashTable* ht) {
     return 0;
 }
 
-// this is a temporary custom placeholder until I can initialize System properly
+// this is a temporary custom native until I can initialize all I/O properly
 int _print(Thread* t, Heap* h, ClassFileHashTable* ht) {
     uint32_t str_handle = pop(t->current_frame);
 
@@ -147,7 +150,7 @@ int _print(Thread* t, Heap* h, ClassFileHashTable* ht) {
 
     JavaObject* str = getObject(str_handle, h);
 
-    StringLayout str_lay = resolve_string_layout(str->as.instance.clazz);
+    StringLayout str_lay = resolveStringLayout(str->as.instance.clazz);
     JavaObject* str_arr = getObject(str->as.instance.fields[str_lay.value_slot], h);
     
     char* str_ptr = str_arr->as.array.data;
@@ -168,7 +171,7 @@ int _read(Thread* t, Heap* h, ClassFileHashTable* ht) {
     char* chars = calloc(len, sizeof(char));
     if (chars == NULL) {
         printLog(FATAL, "Failed to allocate buffer for terminal read");
-        return -1;
+        return 1;
     }
 
     if (chars != fgets(chars, len, stdin)) {
@@ -193,7 +196,6 @@ int getPrimitiveClass(Thread* t, Heap* h, ClassFileHashTable* ht) {
     ClassFile* type_cf;
     const char* type_class_name;
 
-    // TODO: allocate a java/lang/Class object
     switch (type_char) {
         case 'Z':
             type_class_name = "java/lang/Boolean";
@@ -224,9 +226,9 @@ int getPrimitiveClass(Thread* t, Heap* h, ClassFileHashTable* ht) {
             return 1;
     }
 
-    type_cf = get_class_file_symbolic(type_class_name, ht);
+    type_cf = getClassFileSymbolic(type_class_name, ht);
 
-    ClassFile* class_cf = get_class_file_symbolic("java/lang/Class", ht);
+    ClassFile* class_cf = getClassFileSymbolic("java/lang/Class", ht);
     uint32_t class_obj_handle = allocateObject(class_cf, h, t, ht);
     JavaObject* class_obj = getObject(class_obj_handle, h);
     int32_t vmdata_index = findObjectField(class_cf, "vmdata");
@@ -236,7 +238,6 @@ int getPrimitiveClass(Thread* t, Heap* h, ClassFileHashTable* ht) {
     }
     class_obj->as.instance.fields[vmdata_index] = createStringObject(type_class_name, strlen(type_class_name), h, t, ht);
     
-    // for now, returning null works
     push(t->current_frame, class_obj_handle);
     return 0;
 }
@@ -249,7 +250,7 @@ int insert_property(Thread* t, Heap* h, ClassFileHashTable* ht,
     JavaObject* properties_obj = getObject(properties_handle, h);
     if (properties_obj == NULL || properties_obj->kind != OBJ_INSTANCE) {
         printLog(FATAL, "insert_property: properties_handle %u is not a valid object", properties_handle);
-        return -1;
+        return 1;
     }
     ClassFile* properties_class = properties_obj->as.instance.clazz;
 
@@ -257,22 +258,22 @@ int insert_property(Thread* t, Heap* h, ClassFileHashTable* ht,
     uint32_t val_handle = createStringObject(val, (uint16_t) strlen(val), h, t, ht);
 
     ResolvedMethod rm;
-    if (resolve_virtual_method(properties_class, "setProperty",
+    if (resolveVirtualMethod(properties_class, "setProperty",
             "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;", ht, &rm) != 0) {
         printLog(FATAL, "insert_property: setProperty(String,String) not found on Properties or its superclasses");
-        return -1;
+        return 1;
     }
 
     if (rm.method->access_flags & ACC_NATIVE) {
         // Not expected for Properties.setProperty in a normal classpath,
         // so rather than guess at wiring that up, fail loudly.
         printLog(FATAL, "insert_property: setProperty resolved to a native method, not supported here");
-        return -1;
+        return 1;
     }
 
     if (rm.code == NULL) {
         printLog(FATAL, "insert_property: setProperty has no Code attribute");
-        return -1;
+        return 1;
     }
 
     Frame* call_frame = createFrame(rm.class_file, rm.code, rm.method->name_index);
@@ -285,7 +286,7 @@ int insert_property(Thread* t, Heap* h, ClassFileHashTable* ht,
     if (pushFrame(t, call_frame) != 0) {
         printLog(FATAL, "insert_property: stack overflow pushing setProperty frame");
         freeFrame(call_frame);
-        return -1;
+        return 1;
     }
 
     // placeholder, should NOT be used
@@ -308,11 +309,11 @@ int insert_property(Thread* t, Heap* h, ClassFileHashTable* ht,
     if (status == 1) {
         printLog(WARNING, "insert_property: setProperty(\"%s\", \"%s\") threw an uncaught exception", key, val);
         printException(&e);
-        return -1;
+        return 1;
     }
     if (status != 0) { // -1 (VM fatal) or 2 (thread ended, shouldn't happen)
         printLog(FATAL, "insert_property: VM halted unexpectedly while running setProperty (status %d)", status);
-        return -1;
+        return 1;
     }
 
     pop(t->current_frame); // stuff only works like this for some reason. oops
@@ -326,7 +327,7 @@ int preInit(Thread* t, Heap* h, ClassFileHashTable* ht) {
     uint32_t properties_object_handle = pop(t->current_frame);
     if (properties_object_handle == 0) {
         printLog(FATAL, "preInit FAILED: unable to find Properties object");
-        return -1;
+        return 1;
     }
 
     insert_property(t, h, ht, properties_object_handle, "java.version",                  "1.6.0");
@@ -373,7 +374,7 @@ int clone(Thread* t, Heap* h, ClassFileHashTable* ht) {
     // triggers GC, we could technically sweep the one to clone. 
     if (t->current_frame->stack_pointer - 1 < 0) {
         printLog(FATAL, "Tried to peek into empty stack on Object.clone()");
-        return -1;
+        return 1;
     }
     uint32_t to_clone_handle = t->current_frame->operand_stack[t->current_frame->stack_pointer - 1];
 
@@ -381,7 +382,7 @@ int clone(Thread* t, Heap* h, ClassFileHashTable* ht) {
 
     if (to_clone_object == NULL) {
         printLog(FATAL, "Tried to clone null object");
-        return -1;
+        return 1;
     }
 
     uint32_t new_object_handle = 0;
@@ -392,7 +393,7 @@ int clone(Thread* t, Heap* h, ClassFileHashTable* ht) {
         new_object = getObject(new_object_handle, h);
         // copy attributes
         memcpy(new_object->as.instance.fields, to_clone_object->as.instance.fields,
-             total_ancestor_instance_fields(new_object->as.instance.clazz, ht) * sizeof(uint32_t));
+             totalAncestorInstanceFields(new_object->as.instance.clazz, ht) * sizeof(uint32_t));
     } else {
         new_object_handle = allocateArray(h, t, to_clone_object->as.array.elem_type, 
                                                 to_clone_object->as.array.length, ht);
@@ -408,10 +409,10 @@ int clone(Thread* t, Heap* h, ClassFileHashTable* ht) {
 
 
 int getClassContext(Thread* t, Heap* h, ClassFileHashTable* ht) {
-    ClassFile* class_classfile = get_class_file_symbolic("java/lang/Class", ht);
+    ClassFile* class_classfile = getClassFileSymbolic("java/lang/Class", ht);
     if (class_classfile == NULL) {
         printLog(FATAL, "getClassContext: couldn't get java/lang/Class classfile");
-        return -1;
+        return 1;
     }
 
     uint32_t class_array_handle = allocateArray(h, t, ARR_REFERENCE, t->frame_depth, ht);
@@ -457,7 +458,7 @@ int getClassLoader(Thread* t, Heap* h, ClassFileHashTable* ht) {
 
 int mapLibraryName(Thread* t, Heap* h, ClassFileHashTable* ht) {
     pop(t->current_frame);
-    const char* placeholder = "placeholder_library_name:JNI_NOT_IMPLEMENTED";
+    const char* placeholder = "placeholder_lib_name_JNI_NOT_IMPLEMENTED";
     uint32_t str_handle = createStringObject(placeholder, strlen(placeholder), h, t, ht);
     push(t->current_frame, str_handle);
     return 0;
@@ -482,6 +483,18 @@ int stdin_fd(Thread* t, Heap* h, ClassFileHashTable* ht) {
     return 0;
 }
 
+int stdout_fd(Thread* t, Heap* h, ClassFileHashTable* ht) {
+    // in POSIX systems, 1
+    push(t->current_frame, 1);
+    return 0;
+}
+
+int stderr_fd(Thread* t, Heap* h, ClassFileHashTable* ht) {
+    // in POSIX systems, 2
+    push(t->current_frame, 2);
+    return 0;
+}
+
 int isDirectory(Thread* t, Heap* h, ClassFileHashTable* ht) {
     JavaObject* str_obj = getObject(pop(t->current_frame), h);
 
@@ -495,7 +508,7 @@ int isDirectory(Thread* t, Heap* h, ClassFileHashTable* ht) {
         return 1;
     }
 
-    StringLayout sl = resolve_string_layout(str_obj->as.instance.clazz);
+    StringLayout sl = resolveStringLayout(str_obj->as.instance.clazz);
     JavaObject* str_arr = getObject(str_obj->as.instance.fields[sl.value_slot], h);
 
     // no VLAs thank you
@@ -527,15 +540,15 @@ int exists(Thread* t, Heap* h, ClassFileHashTable* ht) {
 
     if (str_obj == NULL) {
         printLog(FATAL, "isDirectory: tried to check null string");
-        return -1;
+        return 1;
     }
     
     if (str_obj->kind != OBJ_INSTANCE) {
         printLog(FATAL, "isDirectory: tried to check array object");
-        return -1;
+        return 1;
     }
 
-    StringLayout sl = resolve_string_layout(str_obj->as.instance.clazz);
+    StringLayout sl = resolveStringLayout(str_obj->as.instance.clazz);
     JavaObject* str_arr = getObject(str_obj->as.instance.fields[sl.value_slot], h);
 
     char* ascii_tmp_buf = calloc(str_arr->as.array.length + 1, sizeof(char));
@@ -561,10 +574,10 @@ int getClass(Thread* t, Heap* h, ClassFileHashTable* ht) {
     uint32_t obj_handle = pop(t->current_frame);
     JavaObject* obj = getObject(obj_handle, h);
 
-    ClassFile* class_classfile = get_class_file_symbolic("java/lang/Class", ht);
+    ClassFile* class_classfile = getClassFileSymbolic("java/lang/Class", ht);
     if (class_classfile == NULL) {
         printLog(FATAL, "getClass: couldn't get java/lang/Class classfile");
-        return -1;
+        return 1;
     }
     
     // TODO: properly populate this with the class it is
@@ -617,10 +630,10 @@ int currentThread(Thread* t, Heap* h, ClassFileHashTable* ht) {
         return 0;
     }
 
-    ClassFile* thread_classfile = get_class_file_symbolic("java/lang/Thread", ht);
+    ClassFile* thread_classfile = getClassFileSymbolic("java/lang/Thread", ht);
     if (thread_classfile == NULL) {
         printLog(FATAL, "currentThread: couldn't get java/lang/Thread classfile");
-        return -1;
+        return 1;
     }
     thread_obj_handle = allocateObject(thread_classfile, h, t, ht);
 
@@ -639,10 +652,10 @@ int currentThread(Thread* t, Heap* h, ClassFileHashTable* ht) {
     }
 
     // create and populate ThreadLocalMap 'locals' object {
-    ClassFile* thread_local_map_classfile = get_class_file_symbolic("java/lang/ThreadLocalMap", ht);
+    ClassFile* thread_local_map_classfile = getClassFileSymbolic("java/lang/ThreadLocalMap", ht);
     if (thread_local_map_classfile == NULL) {
         printLog(FATAL, "getClass: couldn't get java/lang/ThreadLocalMap classfile");
-        return -1;
+        return 1;
     }
 
     int32_t entries_index = -1;
@@ -695,10 +708,10 @@ int forName(Thread* t, Heap* h, ClassFileHashTable* ht) {
     uint32_t class_loader_handle = pop(t->current_frame); // useless
     uint32_t string_handle = pop(t->current_frame);
 
-    ClassFile* class_classfile = get_class_file_symbolic("java/lang/Class", ht);
+    ClassFile* class_classfile = getClassFileSymbolic("java/lang/Class", ht);
     if (class_classfile == NULL) {
         printLog(FATAL, "forName: couldn't get java/lang/Class classfile");
-        return -1;
+        return 1;
     }
     
     // TODO: properly populate this with the class it is
@@ -726,7 +739,7 @@ int forName(Thread* t, Heap* h, ClassFileHashTable* ht) {
 int getDeclaredConstructors(Thread* t, Heap* h, ClassFileHashTable* ht) {
     uint32_t class_obj_handle = pop(t->current_frame);
 
-    ClassFile* constructor_classfile = get_class_file_symbolic("java/lang/reflect/Constructor", ht);
+    ClassFile* constructor_classfile = getClassFileSymbolic("java/lang/reflect/Constructor", ht);
     if (constructor_classfile == NULL) {
         printLog(FATAL, "getDeclaredConstructors: couldn't get java/lang/reflect/Constructor classfile");
         return -1;
@@ -758,22 +771,9 @@ int getDeclaredConstructors(Thread* t, Heap* h, ClassFileHashTable* ht) {
     return 0;
 }
 
-int stdout_fd(Thread* t, Heap* h, ClassFileHashTable* ht) {
-    // in UNIX systems, 1
-    push(t->current_frame, 1);
-    return 0;
-}
-
-int stderr_fd(Thread* t, Heap* h, ClassFileHashTable* ht) {
-    // in UNIX systems, 2
-    push(t->current_frame, 2);
-    return 0;
-}
-
 int _write(Thread* t, Heap* h, ClassFileHashTable* ht) {
     uint32_t byte_buffer_handle = pop(t->current_frame);
     JavaObject* byte_buffer = getObject(byte_buffer_handle, h);
-
 
     uint32_t file_desc = pop(t->current_frame);
 
@@ -781,14 +781,14 @@ int _write(Thread* t, Heap* h, ClassFileHashTable* ht) {
 
     // find relevant fields
     ResolvedInstanceField rf;
-    int status = resolve_instance_field(byte_buffer->as.instance.clazz, "backing_buffer", "[B", ht, &rf);
+    int status = resolveInstanceField(byte_buffer->as.instance.clazz, "backing_buffer", "[B", ht, &rf);
     if (status == 0) {
         byte_arr_handle_index = rf.absolute_offset;
     } else {
         printLog(FATAL, "_write(): couldn't find backing_buffer for ByteBuffer"); 
         return 1;
     }
-    status = resolve_instance_field(byte_buffer->as.instance.clazz, "array_offset", "I", ht, &rf);
+    status = resolveInstanceField(byte_buffer->as.instance.clazz, "array_offset", "I", ht, &rf);
     if (status == 0) {
         array_offset_index = rf.absolute_offset;
     } else { 
@@ -804,6 +804,7 @@ int _write(Thread* t, Heap* h, ClassFileHashTable* ht) {
         return 1;
     }
 
+    // write the bytes to the specified FD
     int32_t written_bytes = (int32_t)
         write(file_desc, &((char*)byte_arr->as.array.data)[array_offset], (size_t)byte_arr->as.array.length - array_offset);
 
