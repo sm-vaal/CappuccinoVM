@@ -50,7 +50,7 @@ is now referencing garbage! That's a segfault waiting to happen.
 
 So, easiest solution? Using a **handle table**.
 
-### Handle table in CappuccinoVM
+### Handle table
 A handle table is basically an extra layer for dereferencing. On object allocation, we don't give the 
 JVM a raw pointer, but an **entry (index) in the handle table**, which we call, well, a **handle**.
 
