@@ -7,10 +7,7 @@ public class Benchmark {
             count += (i % 2 == 0) ? 1 : -1;
         }
 
-        // uncomment to test against a real JVM
-        // System.out.println("Done: " + count);
-
-        // comment if running on real JVM
-        VMnatives._print("Done " + count");
+        // plus system <clinit> for good measure
+        System.out.println("Done: " + count);
     }
 }
