@@ -4,7 +4,7 @@ Java compiler, universal for ALL JVMs. But, what if we need something a bit more
 Or performant?
 
 In the end, **bytecode interpretation is not fast at all, compared to native instructions**
-running on a CPU (Twink, what's faster? C or Java?). For particularly hot pieces of code,
+running on a CPU (Think, what's faster? C or Java?). For particularly hot pieces of code,
 like copying an array (`System.arraycopy()`), we'd waste a TON of time with bytecode shenanigans: 
 so what if, for some methods, we don't run them as bytecode, but as native functions?
 
